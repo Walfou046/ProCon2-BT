@@ -11,16 +11,6 @@ Switch 2 Pro Controller over Bluetooth, without a cable or a dongle.**
 - **Not confirmed yet:** rumble, motion, docked mode, playing with Joy-Cons at the same time, USB.
 - **Problems with this variant:** please open an issue here, not on the original project.
 
-## Contributors
-- **[Walfou046](https://github.com/Walfou046)**: idea, console testing, project owner
-- **[Claude](https://claude.com/claude-code)**, Anthropic's AI assistant: code and documentation
-- **[o0Zz](https://github.com/o0Zz)** and [sys-con's contributors](https://github.com/o0Zz/sys-con/graphs/contributors): the project this variant is built on
-
-ProCon2-BT is not affiliated with o0Zz, Atmosphère or Nintendo. It is distributed under the same license as sys-con, the
-[GPLv3](LICENSE). Everything below is sys-con's own documentation, with the parts about this controller added.
-
----
-
 # Sys-con
 
 #### Connect any USB controller to your Nintendo Switch ! 
