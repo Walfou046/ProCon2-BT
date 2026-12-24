@@ -1,0 +1,39 @@
+#pragma once
+#include "Status.h"
+#include <cstdint>
+#include <cstddef>
+
+namespace controllerlib
+{
+    class IUSBEndpoint
+    {
+    public:
+        enum Direction : uint8_t
+        {
+            USB_ENDPOINT_IN = 0x80,
+            USB_ENDPOINT_OUT = 0x00,
+        };
+
+        struct EndpointDescriptor
+        {
+            uint8_t bLength;
+            uint8_t bDescriptorType;
+            uint8_t bEndpointAddress;
+            uint8_t bmAttributes;
+            uint16_t wMaxPacketSize;
+            uint8_t bInterval;
+        };
+
+        virtual ~IUSBEndpoint() = default;
+
+        // Open and close the endpoint. if maxPacketSize is not set, it uses wMaxPacketSize from the descriptor.
+        virtual Status Open(int maxPacketSize = 0) = 0;
+        virtual void Close() = 0;
+
+        virtual Status Write(const uint8_t *inBuffer, size_t bufferSize) = 0;
+        virtual Status Read(uint8_t *outBuffer, size_t *bufferSizeInOut, uint64_t aTimeoutUs) = 0;
+
+        virtual IUSBEndpoint::Direction GetDirection() = 0;
+        virtual EndpointDescriptor *GetDescriptor() = 0;
+    };
+} // namespace controllerlib

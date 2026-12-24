@@ -1,0 +1,84 @@
+#pragma once
+
+#include "IFileManager.h"
+
+#include <cstring>
+#include <map>
+#include <string>
+
+/*
+    An in-memory IFileManager, so config parsing can be exercised against exact file
+    contents without touching disk. StdFileManager is fine for reading the real shipped
+    config.ini, but it can't express the edge cases (a file with no trailing newline, a
+    line longer than INI_MAX_LINE) that the reader has to get right.
+*/
+class MemoryFile final : public syscon::IFile
+{
+public:
+    MemoryFile(std::string *contents, bool append)
+        : m_contents(contents), m_offset(append ? contents->size() : 0)
+    {
+    }
+
+    void close() noexcept override { m_closed = true; }
+    bool is_open() const noexcept override { return !m_closed; }
+
+    std::size_t read(void *buffer, std::size_t bytes) noexcept override
+    {
+        if (m_closed || buffer == nullptr || bytes == 0 || m_offset >= m_contents->size())
+            return 0;
+
+        const std::size_t count = std::min(bytes, m_contents->size() - m_offset);
+        std::memcpy(buffer, m_contents->data() + m_offset, count);
+        m_offset += count;
+        return count;
+    }
+
+    std::size_t write(const void *buffer, std::size_t bytes) noexcept override
+    {
+        if (m_closed || buffer == nullptr || bytes == 0)
+            return 0;
+
+        m_contents->append(static_cast<const char *>(buffer), bytes);
+        m_offset = m_contents->size();
+        return bytes;
+    }
+
+private:
+    std::string *m_contents;
+    std::size_t m_offset;
+    bool m_closed{false};
+};
+
+class MemoryFileManager final : public syscon::IFileManager
+{
+public:
+    explicit MemoryFileManager(std::string contents) { m_files["/config.ini"] = std::move(contents); }
+
+    std::unique_ptr<syscon::IFile> open(const std::string &path, syscon::OpenFlags flags) override
+    {
+        auto it = m_files.find(path);
+        if (it == m_files.end())
+        {
+            if (!(flags & (syscon::OpenFlags_Write | syscon::OpenFlags_Append)))
+                return nullptr; // Reading a file that does not exist.
+
+            it = m_files.emplace(path, std::string()).first;
+        }
+
+        return std::make_unique<MemoryFile>(&it->second, (flags & syscon::OpenFlags_Append) != 0);
+    }
+
+    bool create_directories(const std::string &) override { return true; }
+
+    bool remove(const std::string &p) override { return m_files.erase(p) > 0; }
+
+    std::uintmax_t file_size(const std::string &p) const override
+    {
+        auto it = m_files.find(p);
+        return it == m_files.end() ? 0 : it->second.size();
+    }
+
+private:
+    std::map<std::string, std::string> m_files;
+};

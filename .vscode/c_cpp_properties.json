@@ -1,0 +1,32 @@
+{
+    "configurations": [
+        {
+            "name": "AArch64 libnx",
+            "includePath": [
+                "${DEVKITPRO}/devkitA64/lib/gcc/aarch64-none-elf/10.1.0/include",
+                "${DEVKITPRO}/devkitA64/aarch64-none-elf/include",
+                "${DEVKITPRO}/portlibs/switch/include",
+                "${DEVKITPRO}/libnx/include",
+                "src/controllerlib",
+                "src/platform",
+                "external/HIDDataInterpreter/inc",
+                "external/Atmosphere-libs/libstratosphere/include",
+                "external/Atmosphere-libs/libvapours/include",
+            ],
+            "defines": [
+                "SWITCH",
+                "__SWITCH__",
+                "ATMOSPHERE_BOARD_NINTENDO_SWITCH",
+                "ATMOSPHERE_IS_STRATOSPHERE",
+                "ATMOSPHERE_ARCH_ARM64",
+                "ATMOSPHERE_OS_HORIZON",
+                "ATMOSPHERE"
+            ],
+            "compilerPath": "${DEVKITPRO}/devkitA64/bin/aarch64-none-elf-g++",
+            "cStandard": "gnu18",
+            "cppStandard": "gnu++20",
+            "intelliSenseMode": "gcc-arm64"
+        }
+    ],
+    "version": 4
+}
