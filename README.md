@@ -3,7 +3,7 @@
 **An unofficial variant of [sys-con](https://github.com/o0Zz/sys-con) by o0Zz. It lets a Switch 1 running Atmosphère use a
 Switch 2 Pro Controller over Bluetooth, without a cable or a dongle.**
 
-**[Download the beta](../../releases)** · [How to connect the pad](#switch-2-pro-controller-over-bluetooth)
+**[Download version 1.0](../../releases)** · [How to connect the pad](#switch-2-pro-controller-over-bluetooth)
 
 - **No noticeable input lag.** ProCon2-BT asks the console for a connection 3x faster than the one it gave by default (15 ms instead of 45 ms).
 - **It is sys-con, plus this controller.** It does everything sys-con 2.1.3 does, and it takes its place on the SD card: use one or the other, not both.
