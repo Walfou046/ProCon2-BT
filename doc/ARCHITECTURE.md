@@ -354,7 +354,8 @@ Three things about it are easy to get wrong:
   until `controllers::Insert` returns, the handler's polling thread afterwards. That is why the
   subscription to the reports, which has to come last, only writes and never waits for its answer.
   `Switch2ProBluetoothEvents` hands each event to the link of its connection.
-- **The console may pick a slow connection interval.** The pad sends one report per interval, and
-  sys-con was given 45 ms where a foreground application gets 15 ms. `SpeedKeeper` requests 15 ms
-  from `btdrv`, measures the reports, and requests it again when the console goes back.
+- **The console may pick a slow connection interval.** sys-con was given 45 ms, and one report per
+  interval, where a foreground application gets 15 ms. `SpeedKeeper` requests 15 ms from `btdrv`,
+  measures the reports, and requests it again when the console goes back. At 15 ms a Pro Controller
+  sent about 250 reports a second, so the queue has to be emptied at every read.
 - **Never send the pairing commands (`15/xx`).** They store the console's address in the pad's flash.

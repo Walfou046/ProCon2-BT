@@ -39,7 +39,7 @@ namespace syscon::bluetooth
         constexpr u64 MtuTimeoutMs = 5000;
         constexpr u16 WantedMtu = 0x200;
 
-        // The pad sends one report per connection interval, even at rest.
+        // The pad never stops sending reports, even at rest.
         constexpr u64 SilenceTimeoutMs = 3000;
         constexpr u64 StatisticsPeriodMs = 60000;
 

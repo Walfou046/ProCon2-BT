@@ -169,29 +169,32 @@ namespace syscon
 
     /*
         btGetLeEventInfo hands over the pending event and lets the next one in, so it is called
-        exactly once per signal.
+        exactly once per signal. Everything that is queued is taken at once: a pair sends about 500
+        reports a second, and taking one per input would let the console act on old ones.
     */
     void Switch2ProBluetoothEvents::Wait(u64 timeout_us)
     {
-        if (R_FAILED(eventWait(m_bleEvent, timeout_us * 1000)))
-            return;
-
-        BtdrvBleEventType type{};
-        const Result rc = btGetLeEventInfo(&m_event, sizeof(m_event), &type);
-        if (R_FAILED(rc))
+        while (R_SUCCEEDED(eventWait(m_bleEvent, timeout_us * 1000)))
         {
-            syscon::logger::LogError("Switch2ProBluetooth: reading an event failed (0x%08X)", rc);
-            return;
-        }
+            timeout_us = 0;
 
-        if (static_cast<u32>(type) != GattOperationEvent)
-            return;
+            BtdrvBleEventType type{};
+            const Result rc = btGetLeEventInfo(&m_event, sizeof(m_event), &type);
+            if (R_FAILED(rc))
+            {
+                syscon::logger::LogError("Switch2ProBluetooth: reading an event failed (0x%08X)", rc);
+                return;
+            }
 
-        std::lock_guard lock(m_linksMutex);
-        for (Switch2ProBluetoothLink *link : m_links)
-        {
-            if (m_event.unk_x4 == link->m_connection)
-                link->OnEvent(m_event);
+            if (static_cast<u32>(type) != GattOperationEvent)
+                continue;
+
+            std::lock_guard lock(m_linksMutex);
+            for (Switch2ProBluetoothLink *link : m_links)
+            {
+                if (m_event.unk_x4 == link->m_connection)
+                    link->OnEvent(m_event);
+            }
         }
     }
 

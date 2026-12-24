@@ -283,8 +283,8 @@ flavour under test ([ams](../src/platform/ams/) or [libnx](../src/platform/libnx
 
 **Expected result:**
 - The log shows `Bluetooth: Switch 2 Pro Controller found`, then `Created the device for input: 0`, and
-  after a minute `Bluetooth: ... reports in the first 60 s` with about 4000 reports. The last
-  `Bluetooth: one report every N ms` line says 15 ms.
+  after a minute `Bluetooth: ... reports in the first 60 s` with about 15000 reports for a Pro
+  Controller. The last `Bluetooth: one report every N ms` line says 15 ms or less.
 - The two Joy-Con 2 become one controller, and the one that remains is held sideways again.
 - The console sleeps and wakes normally, and the other controllers are not disturbed.
 
