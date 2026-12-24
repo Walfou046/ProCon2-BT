@@ -281,7 +281,8 @@ flavour under test ([ams](../src/platform/ams/) or [libnx](../src/platform/libnx
 
 **Expected result:**
 - The log shows `Bluetooth: Switch 2 Pro Controller found`, then `Created the device for input: 0`, and
-  after a minute `Bluetooth: ... reports in the first 60 s` with about 4000 reports.
+  after a minute `Bluetooth: ... reports in the first 60 s` with about 4000 reports. The last
+  `Bluetooth: one report every N ms` line says 15 ms.
 - The console sleeps and wakes normally, and the other controllers are not disturbed.
 
 **If this test fails, investigate:**

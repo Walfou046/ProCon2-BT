@@ -23,14 +23,31 @@ namespace syscon::bluetooth
         constexpr u64 ScanPauseMs = 5000;
 
         constexpr u64 ConnectTimeoutMs = 15000;
+        constexpr u64 ConnectSettleMs = 1000;
         constexpr u64 DiscoveryTimeoutMs = 15000;
         constexpr u64 DiscoverySettleMs = 500;
         constexpr u64 MtuTimeoutMs = 5000;
         constexpr u16 WantedMtu = 0x200;
 
-        // The pad reports every 15 ms, even at rest.
+        // The pad sends one report per connection interval, even at rest.
         constexpr u64 SilenceTimeoutMs = 3000;
         constexpr u64 StatisticsPeriodMs = 60000;
+
+        /*
+            The console may give the pad an interval of 45 ms, which is felt as input lag. 15 ms is the
+            interval of the Joy-Cons, and one it already uses with this pad for a foreground application.
+        */
+        constexpr BtdrvBleConnectionParameter FastLink{
+            .min_conn_interval = 12, // 1.25 ms units
+            .max_conn_interval = 12,
+            .min_ce_length = 0,
+            .max_ce_length = 0,
+            .slave_latency = 0,
+            .supervision_tout = SilenceTimeoutMs / 10, // 10 ms units
+        };
+        constexpr u64 SlowReportMs = 20;
+        constexpr u64 SpeedCheckMs = 5000;
+        constexpr int MaxSpeedRequests = 5;
 
         // btm matches an advertisement against the company id, 0x01, these bytes, then 0x00.
         constexpr BtdrvBleAdvertisePacketParameter ScanFilter{.company_id = 0x0553, .pattern_data = {0x00, 0x03, 0x7E, 0x05, 0x69, 0x20}};
@@ -40,6 +57,7 @@ namespace syscon::bluetooth
         std::atomic<bool> g_running{false};
         std::atomic<bool> g_awake{true};
         Event g_ble_event{};
+        Service g_btdrv{};
 
         u64 NowMs()
         {
@@ -93,7 +111,8 @@ namespace syscon::bluetooth
             if (!Check("opening sm", smInitialize()))
                 return false;
 
-            const bool opened = Check("opening btm", btmInitialize()) && Check("opening bt", btInitialize());
+            // Not btdrvInitialize: it also sends InitializeBluetoothDriver, to a driver the console already runs.
+            const bool opened = Check("opening btm", btmInitialize()) && Check("opening bt", btInitialize()) && Check("opening btdrv", smGetService(&g_btdrv, "btdrv"));
             smExit();
             return opened && Check("registering the event", btRegisterBleEvent(&g_ble_event));
         }
@@ -101,6 +120,7 @@ namespace syscon::bluetooth
         void CloseServices()
         {
             eventClose(&g_ble_event);
+            serviceClose(&g_btdrv);
             btExit();
             btmExit();
         }
@@ -167,9 +187,20 @@ namespace syscon::bluetooth
             if (!Check("connecting", btmBleConnect(address)))
                 return false;
 
-            const auto matches = [&address](const BtdrvBleConnectionInfo &info) { return std::memcmp(&info.addr, &address, sizeof(address)) == 0; };
-            if (WaitUntil(ConnectTimeoutMs, [&] { return FindConnection(connection, matches); }))
+            const auto connected = [&]
+            {
+                return FindConnection(connection, [&address](const BtdrvBleConnectionInfo &info) { return std::memcmp(&info.addr, &address, sizeof(address)) == 0; });
+            };
+            if (WaitUntil(ConnectTimeoutMs, connected))
                 return true;
+
+            // Going to sleep does not cancel the request: a connection it still opens has to be closed.
+            for (u64 waited_ms = 0; waited_ms < ConnectSettleMs; waited_ms += PollIntervalMs)
+            {
+                svcSleepThread(PollIntervalMs * 1000000);
+                if (connected())
+                    return true;
+            }
 
             syscon::logger::LogError("Bluetooth: the pad did not accept the connection");
             return false;
@@ -217,9 +248,75 @@ namespace syscon::bluetooth
             return false;
         }
 
-        void Monitor(u32 connection, const Switch2ProBluetoothLink &link)
+        // btdrv's SetBleConnectionParameter. btm sets the flag too when it changes a live connection.
+        void RequestFastLink(const BtdrvAddress &address)
+        {
+            const struct
+            {
+                BtdrvAddress address;
+                u8 flag;
+                u8 pad;
+                BtdrvBleConnectionParameter parameter;
+            } in{address, 1, 0, FastLink};
+
+            Check("requesting a faster connection", serviceDispatchIn(&g_btdrv, 51, in));
+        }
+
+        // The console sets the interval again on its own, for instance when a Joy-Con connects.
+        class SpeedKeeper
+        {
+        public:
+            SpeedKeeper(const BtdrvAddress &address, u64 now)
+                : m_address(address),
+                  m_checked(now)
+            {
+                RequestFastLink(m_address);
+            }
+
+            void Update(u64 now, u32 count)
+            {
+                if (now - m_checked < SpeedCheckMs || count == m_count)
+                    return;
+
+                const u64 report_ms = (now - m_checked) / (count - m_count);
+                m_checked = now;
+                m_count = count;
+
+                const bool slow = report_ms > SlowReportMs;
+                if (!m_logged || slow != m_slow)
+                    syscon::logger::LogInfo("Bluetooth: one report every %d ms", static_cast<int>(report_ms));
+                m_logged = true;
+                m_slow = slow;
+
+                if (!slow)
+                {
+                    m_requests = 0;
+                }
+                else if (m_requests < MaxSpeedRequests)
+                {
+                    m_requests++;
+                    RequestFastLink(m_address);
+                }
+                else if (m_requests == MaxSpeedRequests)
+                {
+                    m_requests++;
+                    syscon::logger::LogWarning("Bluetooth: the console keeps the connection slow");
+                }
+            }
+
+        private:
+            const BtdrvAddress m_address;
+            u64 m_checked;
+            u32 m_count{0};
+            int m_requests{0};
+            bool m_slow{false};
+            bool m_logged{false};
+        };
+
+        void Monitor(const BtdrvAddress &address, u32 connection, const Switch2ProBluetoothLink &link)
         {
             const u64 started = NowMs();
+            SpeedKeeper speed(address, started);
             u64 last_change = started;
             u64 next_statistics = started + StatisticsPeriodMs;
             u32 last_count = 0;
@@ -230,6 +327,8 @@ namespace syscon::bluetooth
                 const u64 now = NowMs();
                 const u32 count = link.GetReportCount();
                 worst_delay_ms = std::max(worst_delay_ms, link.GetReportDelayMs());
+
+                speed.Update(now, count);
 
                 if (count != last_count)
                 {
@@ -259,7 +358,7 @@ namespace syscon::bluetooth
             }
         }
 
-        void Play(u32 connection, const BtmGattService &service)
+        void Play(const BtdrvAddress &address, u32 connection, const BtmGattService &service)
         {
             ControllerConfig config;
             if (::syscon::config::LoadControllerConfig(CONFIG_FULLPATH, &config, Switch2ProController::VendorId, Switch2ProController::ProductId, false, "switch2pro") != 0 ||
@@ -280,7 +379,7 @@ namespace syscon::bluetooth
 
             // The reports come last: from here on the handler's thread is the one reading the link.
             if (link->SubscribeReports())
-                Monitor(connection, *link);
+                Monitor(address, connection, *link);
 
             controllers::RemoveNonUsb(Switch2ProController::VendorId, Switch2ProController::ProductId);
         }
@@ -299,7 +398,7 @@ namespace syscon::bluetooth
                 const BtmBleDataPath path{.unk_x0 = 0, .pad = {}, .uuid = service.uuid};
                 if (Check("registering the data path", btmRegisterBleGattDataPath(&path)))
                 {
-                    Play(connection, service);
+                    Play(address, connection, service);
                     Check("unregistering the data path", btmUnregisterBleGattDataPath(&path));
                 }
             }

@@ -344,9 +344,12 @@ speaks Bluetooth LE, through a vendor GATT service.
   endpoints `Switch2ProController` opens, so the driver is the same one as over USB. It only differs
   by its `Transport`: start sequence, flash read command and rumble packet.
 
-Two things about it are easy to get wrong:
+Three things about it are easy to get wrong:
 
 - **One `btGetLeEventInfo` per event signal, from one thread at a time.** The module's thread reads
   until `controllers::Insert` returns, the handler's polling thread afterwards. That is why the
   subscription to the reports, which has to come last, only writes and never waits for its answer.
+- **The console may pick a slow connection interval.** The pad sends one report per interval, and
+  sys-con was given 45 ms where a foreground application gets 15 ms. `SpeedKeeper` requests 15 ms
+  from `btdrv`, measures the reports, and requests it again when the console goes back.
 - **Never send the pairing commands (`15/xx`).** They store the console's address in the pad's flash.

@@ -350,7 +350,7 @@ software keyboard is the place to check a keyboard; the console never draws a mo
 - Requires `discovery_mode=0`, or the device's VID listed in `discovery_vidpid`.
 
 ## Switch 2 Pro Controller over Bluetooth
-> **Experimental:** playing with this pad has not been confirmed on a console yet, over USB or Bluetooth.
+> **Experimental:** it connects and drives a console on firmware 23.0.1 over Bluetooth. Rumble, motion and USB have not been confirmed yet.
 
 Hold the pad's SYNC button until its lights scroll: sys-con finds it within a few seconds and
 connects it. Buttons, sticks, motion and rumble are handled (motion and rumble need `mode=mitm`).
