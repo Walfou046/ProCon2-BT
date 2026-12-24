@@ -8,7 +8,7 @@ Switch 2 Pro Controller over Bluetooth, without a cable or a dongle.**
 - **No noticeable input lag.** ProCon2-BT asks the console for a connection 3x faster than the one it gave by default (15 ms instead of 45 ms).
 - **It is sys-con, plus this controller.** It does everything sys-con 2.1.3 does, and it takes its place on the SD card: use one or the other, not both.
 - **Tested on one console only:** firmware 23.0.1, Atmosphère 1.12.2, emuMMC, handheld mode.
-- **Not confirmed yet:** rumble, motion, docked mode, playing with Joy-Cons at the same time, USB.
+- **Not confirmed yet:** Joy-Con 2, rumble, motion, docked mode, playing with Joy-Cons at the same time, USB.
 - **Problems with this variant:** please open an issue here, not on the original project.
 
 # Sys-con
@@ -363,18 +363,26 @@ software keyboard is the place to check a keyboard; the console never draws a mo
 - Requires `discovery_mode=0`, or the device's VID listed in `discovery_vidpid`.
 
 ## Switch 2 Pro Controller over Bluetooth
-> **Experimental:** it connects and drives a console on firmware 23.0.1 over Bluetooth. Rumble, motion and USB have not been confirmed yet.
+> **Experimental:** the Pro Controller connects and drives a console on firmware 23.0.1 over Bluetooth. Joy-Con 2, rumble, motion and USB have not been confirmed yet.
 
 Hold the pad's SYNC button until its lights scroll: sys-con finds it within a few seconds and
 connects it. Buttons, sticks, motion and rumble are handled (motion and rumble need `mode=mitm`).
 
 - SYNC has to be held for every connection. sys-con writes nothing to the pad, which keeps
   looking for its own Switch 2 the rest of the time.
-- One pad at a time, and Bluetooth must be enabled on the console (not in airplane mode).
+- One Pro Controller or one pair of Joy-Con 2 at a time, and Bluetooth must be enabled on the console (not in airplane mode).
 - The headset jack and waking the console are not supported. GL, GR and C do nothing until they are
   mapped in the `[switch2pro]` profile.
-- While no such pad is connected, sys-con searches for one 3 seconds out of 8. Set
+- While no such pad is connected, sys-con searches for one about half of the time. Set
   `switch2pro_bluetooth=0` in `[global]` to turn that off.
+
+### Joy-Con 2
+Hold SYNC on each Joy-Con 2, one after the other.
+
+- A (L) and a (R) always make one controller, so two players cannot take one each.
+- One alone is held sideways, rail up: SL and SR are L and R, and its stick, buttons and motion are
+  turned. sys-con keeps looking for the other one, and the controller changes when it comes or goes.
+- The motion of a pair is the (R)'s. The mouse sensor is not supported.
 
 ## Network controller (for testing)
 sys-con can present a controller that is driven from a PC over the network instead of by

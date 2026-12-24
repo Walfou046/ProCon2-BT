@@ -3,11 +3,14 @@
 #include "config_handler.h"
 
 /*
-    The Switch 2 Pro Controller over Bluetooth LE (config.ini: switch2pro_bluetooth=1).
+    The Switch 2 Pro Controller and the Joy-Con 2 over Bluetooth LE (config.ini: switch2pro_bluetooth=1).
 
-    The console never lists that pad, so sys-con scans for it, connects to it and hands it to
-    controllers::Insert(). Nothing is written to the pad, so it does not remember the console:
-    SYNC has to be held for every connection. One pad at a time.
+    The console never lists these pads, so sys-con scans for them, connects to them and hands them to
+    controllers::Insert(). Nothing is written to a pad, so it does not remember the console: SYNC has
+    to be held for every connection.
+
+    One controller at a time: a Pro Controller, a Joy-Con 2 held sideways, or a (L) and a (R) as one
+    pad. The controller is replaced when the other Joy-Con 2 comes or goes.
 */
 namespace syscon::bluetooth
 {

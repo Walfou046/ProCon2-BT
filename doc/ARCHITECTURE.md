@@ -336,19 +336,24 @@ Three things about it are easy to get wrong:
 ## The Switch 2 Pro Controller over Bluetooth
 
 Turned on with `switch2pro_bluetooth=1` in `[global]`. The console does not list this pad: it only
-speaks Bluetooth LE, through a vendor GATT service.
+speaks Bluetooth LE, through a vendor GATT service. The Joy-Con 2 speak the same protocol, except for
+their rumble characteristic.
 
 - `src/app/bluetooth_module.cpp` owns one thread that scans, connects, and watches the connection.
   It uses `btm`, which unlike `btm:u` takes no AppletResourceUserId, and `bt` for the GATT traffic.
 - `src/platform/Switch2ProBluetoothDevice.cpp` presents the GATT characteristics as the four USB
   endpoints `Switch2ProController` opens, so the driver is the same one as over USB. It only differs
   by its `Transport`: start sequence, flash read command and rumble packet.
+- A pair of Joy-Con 2 is one such device with the two interfaces twice, which the driver merges into
+  one input. The controller is replaced when a half comes or goes, but each half keeps its
+  `Switch2ProBluetoothLink`, and with it the subscriptions, for as long as it is connected.
 
 Three things about it are easy to get wrong:
 
 - **One `btGetLeEventInfo` per event signal, from one thread at a time.** The module's thread reads
   until `controllers::Insert` returns, the handler's polling thread afterwards. That is why the
   subscription to the reports, which has to come last, only writes and never waits for its answer.
+  `Switch2ProBluetoothEvents` hands each event to the link of its connection.
 - **The console may pick a slow connection interval.** The pad sends one report per interval, and
   sys-con was given 45 ms where a foreground application gets 15 ms. `SpeedKeeper` requests 15 ms
   from `btdrv`, measures the reports, and requests it again when the console goes back.

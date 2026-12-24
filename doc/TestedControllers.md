@@ -61,6 +61,7 @@
 | Raptor PS4 Wired (0c12-0e16) | Yes | No | No | 	You need to set `discovery_mode=1` & `discovery_vidpid=0c12-0e16` ([#97](https://github.com/o0Zz/sys-con/issues/97)) | - |
 | Steam controller 2026 (Wired + Wireless puck) | Yes | Yes | Yes | - | - |
 | Switch 2 Pro Controller, [057e-2069] | Yes (Bluetooth) | Not tested | Not tested | Set `switch2pro_bluetooth=1` and hold SYNC. USB not tested yet | - |
+| Joy-Con 2, [057e-2066] (R) and [057e-2067] (L) | Not tested | Not tested | Not tested | Bluetooth only. Set `switch2pro_bluetooth=1` and hold SYNC on each | - |
 | Retro-bit SEGA Saturn Wireless 8-Button Arcade | Yes | No | No | - | https://www.amazon.fr/Retrobit-Saturn-Manette-boutons-dOrigine/dp/B07Y5M8R41 |
 | DragonRise USB gamepad (0079-0011) | Yes | No | No | Do not works on Dock or with USB hub - Only works with direct USB-C OTG cable ([#105](https://github.com/o0Zz/sys-con/issues/105))| - |
 | Great Tech Chinese Controller (2563-0575 045e-028e) | Yes | Yes | No | Hold Turbo+Home for 8 seconds to force it in xinput ([#108](https://github.com/o0Zz/sys-con/issues/108)) | https://www.noon.com/oman-en/pc360-pc-version-p3-android-gamepad-macro-definition-programming-dual-vibration-compatible-with-multi-platform/ZD0DFC47CFE4367017D0CZ/p/

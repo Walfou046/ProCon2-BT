@@ -34,6 +34,11 @@ namespace
     // The gyro calibration in memory_layout.md: 26.5 (temperature), -0.0143, -0.0050, 0.0000.
     const Bytes GyroCalibration{0x3B, 0xE0, 0xD3, 0x41, 0xC6, 0x60, 0x6A, 0xBC, 0x4D, 0xD7, 0xA2, 0xBB, 0x71, 0x1E, 0xDD, 0x37};
 
+    // Read from a real Joy-Con 2 (R), in btle_joycon2_pairing_decrypted.pcapng: center (2068, 2089), above (1187, 1179), below (1179, 1209).
+    const Bytes JoyConBlock{0x02, 0xac, 0xca, 0xaa, 0x53, 0x35, 0x55, 0x93, 0x30, 0x09, 0x93, 0x30, 0x09, 0xd2, 0x20, 0x0d,
+                            0xd2, 0x20, 0x0d, 0xcc, 0xac, 0xd9, 0xcc, 0xac, 0xd9, 0xd4, 0x42, 0x2d, 0xd4, 0x42, 0x2d, 0x8f,
+                            0xf4, 0x48, 0x8f, 0xf4, 0x48, 0x0f, 0xff, 0xff, 0x14, 0x98, 0x82, 0xa3, 0xb4, 0x49, 0x9b, 0x94, 0x4b};
+
     // A pad at rest, held upright: received over Bluetooth, without the report id.
     const Bytes RestReport{0xb2, 0x12, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xee, 0xe7, 0x84, 0xb8, 0xb8, 0x80,
                            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x9a,
@@ -210,6 +215,41 @@ namespace
         }
     };
 
+    using Model = Switch2ProController::Model;
+
+    // Its only stick is in the first calibration block, the (R) included.
+    class FakeJoyCon : public FakePad
+    {
+    public:
+        FakeJoyCon() : FakePad({0, 1})
+        {
+            flash[0x13080] = JoyConBlock;
+            flash.erase(0x130C0);
+        }
+
+        void MoveInterfacesTo(std::vector<std::unique_ptr<IUSBInterface>> &interfaces)
+        {
+            for (auto &interface : m_interfaces)
+                interfaces.push_back(std::move(interface));
+            m_interfaces.clear();
+        }
+    };
+
+    class FakeJoyCons : public IUSBDevice
+    {
+    public:
+        explicit FakeJoyCons(size_t count) : joyCons(count)
+        {
+            for (FakeJoyCon &joyCon : joyCons)
+                joyCon.MoveInterfacesTo(m_interfaces);
+        }
+
+        Status Open() override { return Status::Success; }
+        void Close() override {}
+
+        std::deque<FakeJoyCon> joyCons;
+    };
+
     struct LogRecord
     {
         std::vector<std::string> errors;
@@ -253,6 +293,29 @@ namespace
 
         LogRecord log;
         FakePad *pad;
+        std::unique_ptr<Switch2ProController> controller;
+    };
+
+    struct JoyConFixture
+    {
+        explicit JoyConFixture(const std::vector<Model> &models)
+        {
+            auto device = std::make_unique<FakeJoyCons>(models.size());
+            joyCons = &device->joyCons;
+            controller = std::make_unique<Switch2ProController>(std::move(device), ControllerConfig{}, std::make_unique<RecordingLogger>(log), Switch2ProController::Transport::Bluetooth, models);
+            EXPECT_EQ(controller->Initialize(), Status::Success);
+        }
+
+        RawInputData Parse(uint16_t joyCon, Bytes report)
+        {
+            RawInputData rawData;
+            EXPECT_EQ(controller->ParseData(report.data(), report.size(), &rawData, &joyCon), Status::Success);
+            EXPECT_EQ(joyCon, 0);
+            return rawData;
+        }
+
+        LogRecord log;
+        std::deque<FakeJoyCon> *joyCons;
         std::unique_ptr<Switch2ProController> controller;
     };
 
@@ -383,6 +446,13 @@ TEST(Controller, test_switch2pro_never_sends_a_command_that_writes_to_the_pad)
     std::vector<Bytes> commands = usb.pad->Endpoint(0x02).writes;
     const std::vector<Bytes> &overBluetooth = bluetooth.pad->Endpoint(0x02).writes;
     commands.insert(commands.end(), overBluetooth.begin(), overBluetooth.end());
+
+    JoyConFixture joyCons({Model::JoyConLeft, Model::JoyConRight});
+    for (FakeJoyCon &joyCon : *joyCons.joyCons)
+    {
+        const std::vector<Bytes> &writes = joyCon.Endpoint(0x02).writes;
+        commands.insert(commands.end(), writes.begin(), writes.end());
+    }
 
     const std::map<uint8_t, std::vector<uint8_t>> forbidden{{0x02, {0x02, 0x03, 0x05}}, {0x03, {0x07, 0x08, 0x09}}, {0x06, {0x02, 0x03}}};
     for (const Bytes &command : commands)
@@ -760,7 +830,7 @@ TEST(Controller, test_switch2pro_repeats_the_rumble_until_it_stops)
 
 TEST(Controller, test_switch2pro_pairing_advertisement)
 {
-    const auto isPairing = [](const Bytes &bytes) { return Switch2ProController::IsPairingAdvertisement(bytes); };
+    const auto isPairing = [](const Bytes &bytes) { return Switch2ProController::IsPairingAdvertisement(bytes, Model::Pro); };
 
     Bytes advertisement{0x02, 0x01, 0x06, 0x00, 0x00, 0x1b, 0xff, 0x53, 0x05, 0x01, 0x00, 0x03, 0x7e, 0x05, 0x69, 0x20, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0f};
     EXPECT_TRUE(isPairing(advertisement));
@@ -778,6 +848,227 @@ TEST(Controller, test_switch2pro_pairing_advertisement)
 
     EXPECT_FALSE(isPairing(Bytes(advertisement.begin(), advertisement.begin() + 24)));
     EXPECT_FALSE(isPairing({}));
+
+    // Sent by a real Joy-Con 2 (R), in btle_joycon2_advertise.pcapng.
+    const Bytes joyConRight{0x02, 0x01, 0x06, 0x1b, 0xff, 0x53, 0x05, 0x01, 0x00, 0x03, 0x7e, 0x05, 0x66, 0x20, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0f, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+    EXPECT_TRUE(Switch2ProController::IsPairingAdvertisement(joyConRight, Model::JoyConRight));
+    EXPECT_FALSE(Switch2ProController::IsPairingAdvertisement(joyConRight, Model::JoyConLeft));
+    EXPECT_FALSE(Switch2ProController::IsPairingAdvertisement(joyConRight, Model::Pro));
+}
+
+TEST(Controller, test_switch2pro_joycons_start_sequence)
+{
+    const std::vector<Bytes> expected{
+        {0x07, 0x91, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00},
+        {0x09, 0x91, 0x01, 0x07, 0x00, 0x08, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00},
+        {0x0C, 0x91, 0x01, 0x02, 0x00, 0x04, 0x00, 0x00, 0x27, 0x00, 0x00, 0x00},
+        {0x02, 0x91, 0x01, 0x04, 0x00, 0x08, 0x00, 0x00, 0x40, 0x7E, 0x00, 0x00, 0x80, 0x30, 0x01, 0x00},
+        {0x02, 0x91, 0x01, 0x04, 0x00, 0x08, 0x00, 0x00, 0x40, 0x7E, 0x00, 0x00, 0x40, 0xC0, 0x1F, 0x00},
+        {0x02, 0x91, 0x01, 0x04, 0x00, 0x08, 0x00, 0x00, 0x40, 0x7E, 0x00, 0x00, 0x40, 0x30, 0x01, 0x00},
+        {0x0A, 0x91, 0x01, 0x08, 0x00, 0x14, 0x00, 0x00, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x35, 0x00, 0x46, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00},
+        {0x0C, 0x91, 0x01, 0x04, 0x00, 0x04, 0x00, 0x00, 0x27, 0x00, 0x00, 0x00},
+    };
+
+    for (const std::vector<Model> &models : {std::vector<Model>{Model::JoyConLeft}, {Model::JoyConRight}, {Model::JoyConLeft, Model::JoyConRight}})
+    {
+        JoyConFixture fixture(models);
+        for (FakeJoyCon &joyCon : *fixture.joyCons)
+        {
+            EXPECT_EQ(joyCon.Endpoint(0x02).writes, expected);
+            EXPECT_TRUE(joyCon.Endpoint(0x01).writes.empty());
+        }
+        EXPECT_TRUE(fixture.log.errors.empty());
+        EXPECT_TRUE(fixture.log.warnings.empty());
+        EXPECT_EQ(fixture.controller->GetInputCount(), 1);
+    }
+}
+
+TEST(Controller, test_switch2pro_joycons_need_both_their_interfaces)
+{
+    LogRecord log;
+    Switch2ProController missing(std::make_unique<FakeJoyCons>(1), ControllerConfig{}, std::make_unique<RecordingLogger>(log), Switch2ProController::Transport::Bluetooth, {Model::JoyConLeft, Model::JoyConRight});
+    EXPECT_EQ(missing.Initialize(), Status::InvalidEndpoint);
+
+    Switch2ProController unexpected(std::make_unique<FakeJoyCons>(2), ControllerConfig{}, std::make_unique<RecordingLogger>(log), Switch2ProController::Transport::Bluetooth, {Model::JoyConLeft});
+    EXPECT_EQ(unexpected.Initialize(), Status::InvalidEndpoint);
+}
+
+TEST(Controller, test_switch2pro_joycons_buttons)
+{
+    // One row for each byte of the report, from bit 0. 0: a button that Joy-Con does not have.
+    struct Side
+    {
+        std::vector<Model> models;
+        uint16_t joyCon;
+        std::map<size_t, std::vector<size_t>> pins;
+    };
+    const std::vector<Side> sides{
+        {{Model::JoyConLeft, Model::JoyConRight}, 0, {{5, {0, 0, 0, 0, 0, 0, 0, 0}}, {6, {11, 0, 0, 12, 0, 14, 0, 0}}, {7, {33, 32, 35, 34, 19, 18, 9, 10}}, {8, {0, 0, 0, 0, 0, 0, 0, 0}}}},
+        {{Model::JoyConLeft, Model::JoyConRight}, 1, {{5, {3, 4, 1, 2, 21, 20, 5, 6}}, {6, {0, 7, 8, 0, 13, 0, 17, 0}}, {7, {0, 0, 0, 0, 0, 0, 0, 0}}, {8, {0, 0, 0, 0, 0, 0, 0, 0}}}},
+        // Sideways: Down is on the right (A), Up on the left (Y), Right at the top (X), Left at the bottom (B).
+        {{Model::JoyConLeft}, 0, {{5, {0, 0, 0, 0, 0, 0, 0, 0}}, {6, {7, 0, 0, 12, 0, 14, 0, 0}}, {7, {2, 3, 4, 1, 5, 9, 6, 10}}, {8, {0, 0, 0, 0, 0, 0, 0, 0}}}},
+        // Y is at the top (X), X on the right (A), B on the left (Y), A at the bottom (B).
+        {{Model::JoyConRight}, 0, {{5, {4, 2, 3, 1, 5, 9, 10, 6}}, {6, {0, 7, 12, 0, 13, 0, 17, 0}}, {7, {0, 0, 0, 0, 0, 0, 0, 0}}, {8, {0, 0, 0, 0, 0, 0, 0, 0}}}},
+    };
+
+    for (const Side &side : sides)
+    {
+        JoyConFixture fixture(side.models);
+        for (const auto &[offset, pins] : side.pins)
+        {
+            for (int bit = 0; bit < 8; bit++)
+            {
+                Bytes report = Report(0x05);
+                report[offset] = 1 << bit;
+                const std::vector<size_t> expected = pins[bit] != 0 ? std::vector<size_t>{pins[bit]} : std::vector<size_t>{};
+                EXPECT_EQ(PressedPins(fixture.Parse(side.joyCon, report)), expected) << "model " << int(side.models[side.joyCon]) << " of " << side.models.size() << " byte " << offset << " bit " << bit;
+            }
+        }
+    }
+}
+
+TEST(Controller, test_switch2pro_joycon_pair_is_one_pad)
+{
+    JoyConFixture fixture({Model::JoyConLeft, Model::JoyConRight});
+
+    // The stick a Joy-Con does not have reads as zero, which would be fully down and left.
+    Bytes left = Report(0x05);
+    left[7] = 0x02;
+    SetStick(left, 11, 2068 + 1187, 2089);
+    Bytes right = Report(0x05);
+    right[5] = 0x08;
+    SetStick(right, 14, 2068, 2089 - 1209);
+    Bytes motion = right;
+    motion[0x33] = 0x00;
+    motion[0x34] = 0x10;
+
+    fixture.Parse(0, left);
+    RawInputData data = fixture.Parse(1, motion);
+    EXPECT_EQ(PressedPins(data), (std::vector<size_t>{2, 32}));
+    EXPECT_FLOAT_EQ(data.analog[AnalogAxis::X], 1.0f);
+    EXPECT_FLOAT_EQ(data.analog[AnalogAxis::Y], 0.0f);
+    EXPECT_FLOAT_EQ(data.analog[AnalogAxis::Z], 0.0f);
+    EXPECT_FLOAT_EQ(data.analog[AnalogAxis::Rz], 1.0f);
+    EXPECT_NEAR(data.motion.accel[2], -4096 * 8 * StandardGravity / 32767, 0.001f);
+
+    // The left one only changes what it has.
+    data = fixture.Parse(0, Report(0x05));
+    EXPECT_EQ(PressedPins(data), std::vector<size_t>{2});
+    EXPECT_FLOAT_EQ(data.analog[AnalogAxis::X], -1.0f);
+    EXPECT_FLOAT_EQ(data.analog[AnalogAxis::Rz], 1.0f);
+    EXPECT_NEAR(data.motion.accel[2], -4096 * 8 * StandardGravity / 32767, 0.001f);
+}
+
+TEST(Controller, test_switch2pro_joycon_pair_is_read_in_turn)
+{
+    JoyConFixture fixture({Model::JoyConLeft, Model::JoyConRight});
+    FakeEndpoint &left = (*fixture.joyCons)[0].Endpoint(0x81);
+    FakeEndpoint &right = (*fixture.joyCons)[1].Endpoint(0x81);
+
+    const auto read = [&]
+    {
+        NormalizedButtonData data;
+        uint16_t inputIdx = 7;
+        const Status status = fixture.controller->ReadInput(&data, &inputIdx, 0);
+        if (status == Status::Success)
+        {
+            EXPECT_EQ(inputIdx, 0);
+        }
+        return status;
+    };
+
+    EXPECT_EQ(read(), Status::Timeout);
+    left.reads.push_back(Report(0x05));
+    right.reads.push_back(Report(0x05));
+    EXPECT_EQ(read(), Status::Success);
+    EXPECT_EQ(read(), Status::Success);
+    EXPECT_TRUE(left.reads.empty() && right.reads.empty());
+    EXPECT_EQ(read(), Status::Timeout);
+}
+
+TEST(Controller, test_switch2pro_joycon_sideways)
+{
+    struct Side
+    {
+        Model model;
+        size_t stick;
+        float sign; // +1: turned to the left
+    };
+    for (const Side &side : {Side{Model::JoyConLeft, 11, 1.0f}, Side{Model::JoyConRight, 14, -1.0f}})
+    {
+        JoyConFixture fixture({side.model});
+
+        const auto stick = [&](int x, int y)
+        {
+            Bytes report = Report(0x05);
+            SetStick(report, side.stick, x, y);
+            return fixture.Parse(0, report).analog;
+        };
+        const auto expectAxes = [](const AnalogValues &analog, float x, float y)
+        {
+            EXPECT_NEAR(analog[AnalogAxis::X], x, 0.001f);
+            EXPECT_NEAR(analog[AnalogAxis::Y], y, 0.001f);
+            EXPECT_EQ(analog[AnalogAxis::Z], 0.0f);
+            EXPECT_EQ(analog[AnalogAxis::Rz], 0.0f);
+        };
+        expectAxes(stick(2068, 2089), 0.0f, 0.0f);
+        // Toward the Joy-Con's own right, then its own top. Y is negative upward.
+        expectAxes(stick(2068 + 1187, 2089), 0.0f, -side.sign);
+        expectAxes(stick(2068, 2089 + 1179), -side.sign, 0.0f);
+
+        // Raw axes: right, top, up.
+        Bytes report = Report(0x05);
+        for (size_t offset : {0x31, 0x37})
+        {
+            report[offset + 1] = 0x10;
+            report[offset + 3] = 0x20;
+            report[offset + 5] = 0x30;
+        }
+        const NormalizedMotion motion = fixture.Parse(0, report).motion;
+        const float accel = 8 * StandardGravity / 32767;
+        EXPECT_NEAR(motion.accel[0], side.sign * -0x2000 * accel, 0.001f);
+        EXPECT_NEAR(motion.accel[1], 0x3000 * accel, 0.001f);
+        EXPECT_NEAR(motion.accel[2], side.sign * -0x1000 * accel, 0.001f);
+        const float gyro = 34.8f / 32767;
+        EXPECT_NEAR(motion.gyro[0], side.sign * -0x2000 * gyro, 0.02f);
+        EXPECT_NEAR(motion.gyro[1], 0x3000 * gyro, 0.02f);
+        EXPECT_NEAR(motion.gyro[2], side.sign * -0x1000 * gyro, 0.02f);
+    }
+}
+
+TEST(Controller, test_switch2pro_joycons_rumble_packets)
+{
+    const Bytes neutral{0x87, 0x01, 0x20, 0x11, 0x00};
+    const Bytes strongest{0x87, 0x15, 0x27, 0x51, 0x71};
+    const RumbleActuator full{.amp_low = 1.0f, .amp_high = 1.0f};
+    const RumbleActuator tooMuch{.amp_low = 9.0f, .amp_high = 9.0f};
+
+    const auto packet = [](uint8_t counter, const Bytes &frame)
+    {
+        Bytes bytes{0x00, static_cast<uint8_t>(0x50 | counter)};
+        for (int i = 0; i < 3; i++)
+            bytes.insert(bytes.end(), frame.begin(), frame.end());
+        return bytes;
+    };
+
+    JoyConFixture pair({Model::JoyConLeft, Model::JoyConRight});
+    ASSERT_EQ(pair.controller->SetRumble(0, RumbleValue{full, {}}), Status::Success);
+    ASSERT_EQ(pair.controller->SetRumble(0, RumbleValue{{}, tooMuch}), Status::Success);
+    EXPECT_EQ((*pair.joyCons)[0].Endpoint(0x01).writes, (std::vector<Bytes>{packet(0, strongest), packet(1, neutral)}));
+    EXPECT_EQ((*pair.joyCons)[1].Endpoint(0x01).writes, (std::vector<Bytes>{packet(0, neutral), packet(1, strongest)}));
+
+    // One that is gone does not silence the other.
+    (*pair.joyCons)[0].Endpoint(0x01).failWrites = true;
+    EXPECT_EQ(pair.controller->SetRumble(0, RumbleValue{}), Status::WriteFailed);
+    EXPECT_EQ((*pair.joyCons)[1].Endpoint(0x01).writes.back(), packet(2, neutral));
+
+    for (Model model : {Model::JoyConLeft, Model::JoyConRight})
+    {
+        JoyConFixture alone({model});
+        for (const RumbleValue &rumble : {RumbleValue{full, {}}, RumbleValue{{}, full}, RumbleValue{}})
+            ASSERT_EQ(alone.controller->SetRumble(0, rumble), Status::Success);
+        EXPECT_EQ((*alone.joyCons)[0].Endpoint(0x01).writes, (std::vector<Bytes>{packet(0, strongest), packet(1, strongest), packet(2, neutral)}));
+    }
 }
 
 TEST(Controller, test_switch2pro_shipped_profile)

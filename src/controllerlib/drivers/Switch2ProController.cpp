@@ -77,6 +77,7 @@ namespace controllerlib
 
         constexpr PinId PinB{1}, PinA{2}, PinY{3}, PinX{4}, PinR{5}, PinZR{6}, PinPlus{7}, PinRightStick{8};
         constexpr PinId PinL{9}, PinZL{10}, PinMinus{11}, PinLeftStick{12}, PinHome{13}, PinCapture{14}, PinGR{15}, PinGL{16}, PinC{17};
+        constexpr PinId PinLeftSL{18}, PinLeftSR{19}, PinRightSL{20}, PinRightSR{21};
 
         constexpr ButtonBit CommonButtons[] = {
             {5, 0x01, PinY}, {5, 0x02, PinX}, {5, 0x04, PinB}, {5, 0x08, PinA}, {5, 0x40, PinR}, {5, 0x80, PinZR},
@@ -91,12 +92,101 @@ namespace controllerlib
             {5, 0x01, PinHome}, {5, 0x02, PinCapture}, {5, 0x04, PinGR}, {5, 0x08, PinGL}, {5, 0x10, PinC},
         };
 
-        constexpr struct ReportLayout
+        constexpr ButtonBit JoyConLeftButtons[] = {
+            {6, 0x01, PinMinus}, {6, 0x08, PinLeftStick}, {6, 0x20, PinCapture},
+            {7, 0x01, DPAD_DOWN_BUTTON_ID}, {7, 0x02, DPAD_UP_BUTTON_ID}, {7, 0x04, DPAD_RIGHT_BUTTON_ID}, {7, 0x08, DPAD_LEFT_BUTTON_ID},
+            {7, 0x10, PinLeftSR}, {7, 0x20, PinLeftSL}, {7, 0x40, PinL}, {7, 0x80, PinZL},
+        };
+
+        constexpr ButtonBit JoyConRightButtons[] = {
+            {5, 0x01, PinY}, {5, 0x02, PinX}, {5, 0x04, PinB}, {5, 0x08, PinA},
+            {5, 0x10, PinRightSR}, {5, 0x20, PinRightSL}, {5, 0x40, PinR}, {5, 0x80, PinZR},
+            {6, 0x02, PinPlus}, {6, 0x04, PinRightStick}, {6, 0x10, PinHome}, {6, 0x40, PinC},
+        };
+
+        /*
+            Held sideways, SL and SR up: the four buttons go by their place once turned, SL and SR are
+            the shoulder buttons, and L or R stands for the trigger that side does not have.
+        */
+        constexpr ButtonBit SidewaysLeftButtons[] = {
+            {6, 0x01, PinPlus}, {6, 0x08, PinLeftStick}, {6, 0x20, PinCapture},
+            {7, 0x01, PinA}, {7, 0x02, PinY}, {7, 0x04, PinX}, {7, 0x08, PinB},
+            {7, 0x10, PinR}, {7, 0x20, PinL}, {7, 0x40, PinZR}, {7, 0x80, PinZL},
+        };
+
+        constexpr ButtonBit SidewaysRightButtons[] = {
+            {5, 0x01, PinX}, {5, 0x02, PinA}, {5, 0x04, PinY}, {5, 0x08, PinB},
+            {5, 0x10, PinR}, {5, 0x20, PinL}, {5, 0x40, PinZL}, {5, 0x80, PinZR},
+            {6, 0x02, PinPlus}, {6, 0x04, PinLeftStick}, {6, 0x10, PinHome}, {6, 0x40, PinC},
+        };
+
+        struct StickField
+        {
+            size_t offset;
+            size_t calibration;
+            AnalogAxis x;
+            AnalogAxis y;
+        };
+
+        constexpr StickField CommonSticks[] = {{11, 0, AnalogAxis::X, AnalogAxis::Y}, {14, 1, AnalogAxis::Z, AnalogAxis::Rz}};
+        constexpr StickField ProSticks[] = {{6, 0, AnalogAxis::X, AnalogAxis::Y}, {9, 1, AnalogAxis::Z, AnalogAxis::Rz}};
+        constexpr StickField JoyConLeftSticks[] = {{11, 0, AnalogAxis::X, AnalogAxis::Y}};
+        constexpr StickField JoyConRightSticks[] = {{14, 0, AnalogAxis::Z, AnalogAxis::Rz}};
+        constexpr StickField SidewaysRightSticks[] = {{14, 0, AnalogAxis::X, AnalogAxis::Y}};
+
+        // How the pad is turned, seen from above.
+        enum class Turn
+        {
+            None,
+            Left,
+            Right,
+        };
+
+        struct ReportLayout
         {
             std::span<const ButtonBit> buttons;
-            size_t leftStick;
-            size_t rightStick;
-        } CommonLayout{CommonButtons, 11, 14}, ProLayout{ProButtons, 6, 9};
+            std::span<const StickField> sticks;
+            bool motion;
+            Turn turn;
+        };
+
+        // Report 0x09 packs its motion samples in an undocumented format.
+        constexpr ReportLayout CommonLayout{CommonButtons, CommonSticks, true, Turn::None};
+        constexpr ReportLayout ProLayout{ProButtons, ProSticks, false, Turn::None};
+
+        // A pair is aimed with its right hand.
+        constexpr ReportLayout JoyConLeftLayout{JoyConLeftButtons, JoyConLeftSticks, false, Turn::None};
+        constexpr ReportLayout JoyConRightLayout{JoyConRightButtons, JoyConRightSticks, true, Turn::None};
+        constexpr ReportLayout SidewaysLeftLayout{SidewaysLeftButtons, JoyConLeftSticks, true, Turn::Left};
+        constexpr ReportLayout SidewaysRightLayout{SidewaysRightButtons, SidewaysRightSticks, true, Turn::Right};
+
+        const ReportLayout *FindLayout(Switch2ProController::Model model, bool paired, uint8_t reportId)
+        {
+            const bool common = reportId == Switch2ProController::ReportIdCommon;
+            switch (model)
+            {
+                case Switch2ProController::Model::JoyConLeft:
+                    return !common ? nullptr : paired ? &JoyConLeftLayout : &SidewaysLeftLayout;
+                case Switch2ProController::Model::JoyConRight:
+                    return !common ? nullptr : paired ? &JoyConRightLayout : &SidewaysRightLayout;
+                case Switch2ProController::Model::Pro:
+                    // The pad can keep sending 0x09 for a while after accepting 0x05.
+                    return common ? &CommonLayout : reportId == Switch2ProController::ReportIdPro ? &ProLayout : nullptr;
+            }
+            return nullptr;
+        }
+
+        // Both sticks and motion measure to the right, then toward the player.
+        void Rotate(Turn turn, float &right, float &near)
+        {
+            if (turn == Turn::None)
+                return;
+
+            const float sign = turn == Turn::Left ? 1.0f : -1.0f;
+            const float previousRight = right;
+            right = sign * near;
+            near = -sign * previousRight;
+        }
 
         constexpr size_t AccelOffset = 0x31;
         constexpr size_t GyroOffset = 0x37;
@@ -111,6 +201,7 @@ namespace controllerlib
         constexpr size_t RumbleRightOffset = 0x11;
         constexpr size_t RumbleFrameSize = 5;
         constexpr size_t BluetoothRumbleSize = 0x21;
+        constexpr size_t JoyConRumbleSize = 0x11;
         constexpr int BluetoothRumbleFrames = 3; // 5 ms each
 
         int16_t ReadInt16(const uint8_t *data)
@@ -136,26 +227,35 @@ namespace controllerlib
             for (size_t i = 0; i < frames * RumbleFrameSize; i++)
                 data[i] = static_cast<uint8_t>(frame >> (8 * (i % RumbleFrameSize)));
         }
+
+        const RumbleActuator &Strongest(const RumbleValue &rumble)
+        {
+            const auto peak = [](const RumbleActuator &actuator) { return std::max(actuator.amp_low, actuator.amp_high); };
+            return peak(rumble.right) > peak(rumble.left) ? rumble.right : rumble.left;
+        }
     } // namespace
 
-    Switch2ProController::Switch2ProController(std::unique_ptr<IUSBDevice> &&device, const ControllerConfig &config, std::unique_ptr<ILogger> &&logger, Transport transport)
+    Switch2ProController::Switch2ProController(std::unique_ptr<IUSBDevice> &&device, const ControllerConfig &config, std::unique_ptr<ILogger> &&logger, Transport transport, const std::vector<Model> &models)
         : BaseController(std::move(device), config, std::move(logger)),
           m_transport(transport)
     {
+        for (Model model : models)
+            m_pads.emplace_back().model = model;
     }
 
     Switch2ProController::~Switch2ProController()
     {
     }
 
-    bool Switch2ProController::IsPairingAdvertisement(std::span<const uint8_t> advertisement)
+    bool Switch2ProController::IsPairingAdvertisement(std::span<const uint8_t> advertisement, Model model)
     {
         // Manufacturer data: Nintendo (0x0553), then the vendor and product ids.
-        constexpr uint8_t Signature[] = {0xFF, 0x53, 0x05, 0x01, 0x00, 0x03, 0x7E, 0x05, 0x69, 0x20};
+        const uint16_t product = static_cast<uint16_t>(model);
+        const uint8_t signature[] = {0xFF, 0x53, 0x05, 0x01, 0x00, 0x03, 0x7E, 0x05, static_cast<uint8_t>(product), static_cast<uint8_t>(product >> 8)};
         constexpr ptrdiff_t HostAddressOffset = 13;
         constexpr ptrdiff_t HostAddressSize = 6;
 
-        const auto found = std::search(advertisement.begin(), advertisement.end(), std::begin(Signature), std::end(Signature));
+        const auto found = std::search(advertisement.begin(), advertisement.end(), std::begin(signature), std::end(signature));
         if (advertisement.end() - found < HostAddressOffset + HostAddressSize)
             return false;
 
@@ -169,6 +269,8 @@ namespace controllerlib
         if (result != Status::Success)
             return result;
 
+        size_t hidInterfaces = 0;
+        size_t commandInterfaces = 0;
         for (auto &&interface : m_device->GetInterfaces())
         {
             const uint8_t number = interface->GetDescriptor()->bInterfaceNumber;
@@ -178,6 +280,14 @@ namespace controllerlib
                 continue;
             }
 
+            size_t &opened = number == HidInterfaceNumber ? hidInterfaces : commandInterfaces;
+            if (opened == m_pads.size())
+            {
+                m_logger->Log(LogLevel::Error, "Switch2Pro: Interface %d found more than %d times", number, static_cast<int>(m_pads.size()));
+                return Status::InvalidEndpoint;
+            }
+            Pad &pad = m_pads[opened++];
+
             if ((result = interface->Open()) != Status::Success)
             {
                 m_logger->Log(LogLevel::Error, "Switch2Pro: Failed to open interface %d (%s)", number, ToString(result));
@@ -186,20 +296,25 @@ namespace controllerlib
 
             m_interfaces.push_back(interface.get());
 
-            if ((result = OpenEndpoints(*interface)) != Status::Success)
+            if ((result = OpenEndpoints(*interface, pad)) != Status::Success)
                 return result;
         }
 
-        if (m_inPipe.empty() || m_outPipe.empty() || m_commandIn == nullptr || m_commandOut == nullptr)
+        for (const Pad &pad : m_pads)
         {
-            m_logger->Log(LogLevel::Error, "Switch2Pro: Endpoints 0x%02X/0x%02X/0x%02X/0x%02X not all present", ReportInAddress, ReportOutAddress, CommandInAddress, CommandOutAddress);
-            return Status::InvalidEndpoint;
+            if (pad.reportIn == nullptr || pad.reportOut == nullptr || pad.commandIn == nullptr || pad.commandOut == nullptr)
+            {
+                m_logger->Log(LogLevel::Error, "Switch2Pro: Endpoints 0x%02X/0x%02X/0x%02X/0x%02X not all present", ReportInAddress, ReportOutAddress, CommandInAddress, CommandOutAddress);
+                return Status::InvalidEndpoint;
+            }
+            m_inPipe.push_back(pad.reportIn);
+            m_outPipe.push_back(pad.reportOut);
         }
 
         return Status::Success;
     }
 
-    Status Switch2ProController::OpenEndpoints(IUSBInterface &interface)
+    Status Switch2ProController::OpenEndpoints(IUSBInterface &interface, Pad &pad)
     {
         for (uint8_t idx = 0; idx < 15; idx++)
         {
@@ -224,13 +339,13 @@ namespace controllerlib
                 m_logger->Log(LogLevel::Info, "Switch2Pro: Endpoint 0x%02X opened (Packet: %d bytes, interval: %d)", address, descriptor->wMaxPacketSize, descriptor->bInterval);
 
                 if (address == ReportInAddress)
-                    m_inPipe.push_back(endpoint);
+                    pad.reportIn = endpoint;
                 else if (address == ReportOutAddress)
-                    m_outPipe.push_back(endpoint);
+                    pad.reportOut = endpoint;
                 else if (address == CommandInAddress)
-                    m_commandIn = endpoint;
+                    pad.commandIn = endpoint;
                 else
-                    m_commandOut = endpoint;
+                    pad.commandOut = endpoint;
             }
         }
 
@@ -240,67 +355,83 @@ namespace controllerlib
     void Switch2ProController::CloseInterfaces()
     {
         BaseController::CloseInterfaces();
-        m_commandIn = nullptr;
-        m_commandOut = nullptr;
+        for (Pad &pad : m_pads)
+            pad.reportIn = pad.reportOut = pad.commandIn = pad.commandOut = nullptr;
     }
 
-    /*
-        A command left unanswered is logged and the sequence goes on, as in SDL: only the reports
-        that follow tell whether the pad started. A write that fails means the pad is gone.
-    */
     Status Switch2ProController::Initialize()
     {
         Status result = BaseController::Initialize();
         if (result != Status::Success)
             return result;
 
-        const bool bluetooth = m_transport == Transport::Bluetooth;
-
-        if (bluetooth && (result = SendCommands(BluetoothGreeting)) != Status::Success)
-            return result;
-        if ((result = ReadStickCalibration()) != Status::Success)
-            return result;
-        if ((result = ReadGyroBias()) != Status::Success)
-            return result;
-        if ((result = SendCommands(bluetooth ? std::span<const Switch2ProCommand>(BluetoothStart) : UsbStart)) != Status::Success)
-            return result;
-
-        m_logger->Log(LogLevel::Info, "Switch2Pro: Start sequence sent, waiting for reports");
+        for (Pad &pad : m_pads)
+        {
+            if ((result = Start(pad)) != Status::Success)
+                return result;
+        }
         return Status::Success;
     }
 
-    Status Switch2ProController::SendCommands(std::span<const Switch2ProCommand> commands)
+    /*
+        A command left unanswered is logged and the sequence goes on, as in SDL: only the reports
+        that follow tell whether the pad started. A write that fails means the pad is gone.
+    */
+    Status Switch2ProController::Start(Pad &pad)
+    {
+        const bool bluetooth = m_transport == Transport::Bluetooth;
+        Status result = Status::Success;
+
+        if (bluetooth && (result = SendCommands(pad, BluetoothGreeting)) != Status::Success)
+            return result;
+        if ((result = ReadStickCalibration(pad)) != Status::Success)
+            return result;
+        if ((result = ReadGyroBias(pad)) != Status::Success)
+            return result;
+        if ((result = SendCommands(pad, bluetooth ? std::span<const Switch2ProCommand>(BluetoothStart) : UsbStart)) != Status::Success)
+            return result;
+
+        m_logger->Log(LogLevel::Info, "Switch2Pro: Start sequence sent to the pad %04x, waiting for reports", static_cast<unsigned>(pad.model));
+        return Status::Success;
+    }
+
+    Status Switch2ProController::SendCommands(Pad &pad, std::span<const Switch2ProCommand> commands)
     {
         for (const Switch2ProCommand &command : commands)
         {
             uint8_t reply[MaxReplySize];
-            if (SendCommand(command, reply, CommandHeaderSize) == Status::WriteFailed)
+            if (SendCommand(pad, command, reply, CommandHeaderSize) == Status::WriteFailed)
                 return Status::WriteFailed;
         }
 
         return Status::Success;
     }
 
-    Status Switch2ProController::ReadStickCalibration()
+    Status Switch2ProController::ReadStickCalibration(Pad &pad)
     {
-        constexpr struct
+        struct Source
         {
             const char *name;
             uint32_t address;
             size_t offset;
-            StickCalibration Switch2ProController::*stick;
+            size_t stick;
             bool user;
-        } Sources[] = {
-            {"left stick factory calibration", 0x13080, 0x28, &Switch2ProController::m_leftStick, false},
-            {"right stick factory calibration", 0x130C0, 0x28, &Switch2ProController::m_rightStick, false},
-            {"left stick user calibration", 0x1FC040, sizeof(UserCalibrationMagic), &Switch2ProController::m_leftStick, true},
-            {"right stick user calibration", 0x1FC080, sizeof(UserCalibrationMagic), &Switch2ProController::m_rightStick, true},
+        };
+        constexpr Source ProSources[] = {
+            {"left stick factory calibration", 0x13080, 0x28, 0, false},
+            {"right stick factory calibration", 0x130C0, 0x28, 1, false},
+            {"left stick user calibration", 0x1FC040, sizeof(UserCalibrationMagic), 0, true},
+            {"right stick user calibration", 0x1FC080, sizeof(UserCalibrationMagic), 1, true},
+        };
+        constexpr Source JoyConSources[] = {
+            {"stick factory calibration", 0x13080, 0x28, 0, false},
+            {"stick user calibration", 0x1FC040, sizeof(UserCalibrationMagic), 0, true},
         };
 
-        for (const auto &source : Sources)
+        for (const Source &source : pad.model == Model::Pro ? std::span<const Source>(ProSources) : JoyConSources)
         {
             uint8_t block[FlashBlockSize];
-            const Status result = ReadFlashBlock(source.name, source.address, block);
+            const Status result = ReadFlashBlock(pad, source.name, source.address, block);
             if (result == Status::WriteFailed)
                 return result;
 
@@ -308,7 +439,7 @@ namespace controllerlib
             if (result == Status::Success && source.user && std::memcmp(block, UserCalibrationMagic, sizeof(UserCalibrationMagic)) != 0)
                 continue;
 
-            if (result != Status::Success || !ParseStickCalibration(block + source.offset, &(this->*source.stick)))
+            if (result != Status::Success || !ParseStickCalibration(block + source.offset, &pad.sticks[source.stick]))
             {
                 m_logger->Log(LogLevel::Warning, "Switch2Pro: %s missing or invalid", source.name);
                 continue;
@@ -350,10 +481,10 @@ namespace controllerlib
     }
 
     // Offsets and unit (rad/s) from SDL_hidapi_switch2.c.
-    Status Switch2ProController::ReadGyroBias()
+    Status Switch2ProController::ReadGyroBias(Pad &pad)
     {
         uint8_t block[FlashBlockSize];
-        const Status result = ReadFlashBlock("gyro calibration", GyroCalibrationAddress, block);
+        const Status result = ReadFlashBlock(pad, "gyro calibration", GyroCalibrationAddress, block);
         if (result == Status::WriteFailed)
             return result;
         if (result != Status::Success)
@@ -371,11 +502,11 @@ namespace controllerlib
             return Status::Success;
         }
 
-        std::memcpy(m_gyroBias, bias, sizeof(m_gyroBias));
+        std::memcpy(pad.gyroBias, bias, sizeof(pad.gyroBias));
         return Status::Success;
     }
 
-    Status Switch2ProController::ReadFlashBlock(const char *name, uint32_t address, uint8_t (&block)[FlashBlockSize])
+    Status Switch2ProController::ReadFlashBlock(Pad &pad, const char *name, uint32_t address, uint8_t (&block)[FlashBlockSize])
     {
         const uint8_t addressBytes[4] = {static_cast<uint8_t>(address), static_cast<uint8_t>(address >> 8), static_cast<uint8_t>(address >> 16), static_cast<uint8_t>(address >> 24)};
         const Switch2ProCommand command = m_transport == Transport::Bluetooth
@@ -383,7 +514,7 @@ namespace controllerlib
                                               : Switch2ProCommand{name, 0x02, 0x01, 8, {0x00, 0x00, 0x00, 0x00, addressBytes[0], addressBytes[1], addressBytes[2], addressBytes[3]}};
 
         uint8_t reply[MaxReplySize];
-        const Status result = SendCommand(command, reply, sizeof(reply));
+        const Status result = SendCommand(pad, command, reply, sizeof(reply));
         if (result != Status::Success)
             return result;
 
@@ -397,12 +528,12 @@ namespace controllerlib
         return Status::Success;
     }
 
-    Status Switch2ProController::SendCommand(const Switch2ProCommand &command, uint8_t (&reply)[MaxReplySize], size_t expectedSize)
+    Status Switch2ProController::SendCommand(Pad &pad, const Switch2ProCommand &command, uint8_t (&reply)[MaxReplySize], size_t expectedSize)
     {
         uint8_t packet[CommandHeaderSize + sizeof(command.data)]{command.id, DirectionRequest, static_cast<uint8_t>(m_transport), command.subcommand, 0x00, command.dataSize};
         std::memcpy(packet + CommandHeaderSize, command.data, command.dataSize);
 
-        Status result = m_commandOut->Write(packet, CommandHeaderSize + command.dataSize);
+        Status result = pad.commandOut->Write(packet, CommandHeaderSize + command.dataSize);
         if (result != Status::Success)
         {
             m_logger->Log(LogLevel::Error, "Switch2Pro: %s: not sent (%s)", command.name, ToString(result));
@@ -410,7 +541,7 @@ namespace controllerlib
         }
 
         size_t receivedSize = 0;
-        result = ReadReply(command, reply, expectedSize, &receivedSize);
+        result = ReadReply(pad, command, reply, expectedSize, &receivedSize);
         if (result != Status::Success)
         {
             m_logger->Log(LogLevel::Error, "Switch2Pro: %s: no valid reply (%s)", command.name, ToString(result));
@@ -423,7 +554,7 @@ namespace controllerlib
     }
 
     // Each read returns one packet; over USB a flash block needs two.
-    Status Switch2ProController::ReadReply(const Switch2ProCommand &command, uint8_t (&reply)[MaxReplySize], size_t expectedSize, size_t *receivedSize)
+    Status Switch2ProController::ReadReply(Pad &pad, const Switch2ProCommand &command, uint8_t (&reply)[MaxReplySize], size_t expectedSize, size_t *receivedSize)
     {
         const uint64_t timeout_us = m_transport == Transport::Bluetooth ? BluetoothReplyTimeoutUs : UsbReplyTimeoutUs;
         size_t received = 0;
@@ -431,7 +562,7 @@ namespace controllerlib
         for (int packet = 0; packet < MaxPacketsPerReply; packet++)
         {
             size_t size = sizeof(reply) - received;
-            const Status result = m_commandIn->Read(reply + received, &size, timeout_us);
+            const Status result = pad.commandIn->Read(reply + received, &size, timeout_us);
             if (result != Status::Success)
                 return result;
 
@@ -453,50 +584,59 @@ namespace controllerlib
         return Status::UnexpectedData;
     }
 
+    // input_idx comes in as the pad the report was read from.
     Status Switch2ProController::ParseData(uint8_t *buffer, size_t size, RawInputData *rawData, uint16_t *input_idx)
     {
+        Pad &pad = m_pads[*input_idx];
         *input_idx = 0;
 
         if (size < 1)
             return Status::UnexpectedData;
 
         const uint8_t reportId = buffer[0];
-        if (!m_seenReportIds.test(reportId))
+        if (!pad.seenReportIds.test(reportId))
         {
-            m_seenReportIds.set(reportId);
-            m_logger->Log(LogLevel::Info, "Switch2Pro: First report 0x%02X (%d bytes)", reportId, static_cast<int>(size));
+            pad.seenReportIds.set(reportId);
+            m_logger->Log(LogLevel::Info, "Switch2Pro: First report 0x%02X (%d bytes) from the pad %04x", reportId, static_cast<int>(size), static_cast<unsigned>(pad.model));
             m_logger->LogBuffer(LogLevel::Info, buffer, size);
         }
 
-        if (reportId != ReportIdCommon && reportId != ReportIdPro)
+        const ReportLayout *layout = FindLayout(pad.model, IsPair(), reportId);
+        if (layout == nullptr)
             return Status::NothingTodo;
 
         if (size < ReportSize)
             return Status::UnexpectedData;
 
-        // The pad can keep sending 0x09 for a while after accepting 0x05.
-        const ReportLayout &layout = reportId == ReportIdCommon ? CommonLayout : ProLayout;
+        for (const ButtonBit &button : layout->buttons)
+            m_state.buttons[button.pin] = (buffer[button.offset] & button.mask) != 0;
 
-        for (const ButtonBit &button : layout.buttons)
-            rawData->buttons[button.pin] = (buffer[button.offset] & button.mask) != 0;
-
-        ParseStick(buffer + layout.leftStick, m_leftStick, &rawData->analog[AnalogAxis::X], &rawData->analog[AnalogAxis::Y]);
-        ParseStick(buffer + layout.rightStick, m_rightStick, &rawData->analog[AnalogAxis::Z], &rawData->analog[AnalogAxis::Rz]);
-
-        // Report 0x09 packs its motion samples in an undocumented format.
-        if (reportId == ReportIdCommon)
+        for (const StickField &stick : layout->sticks)
         {
-            const uint8_t *accel = buffer + AccelOffset;
-            rawData->motion.accel[0] = ReadInt16(accel) * AccelScale;
-            rawData->motion.accel[1] = ReadInt16(accel + 4) * AccelScale;
-            rawData->motion.accel[2] = -ReadInt16(accel + 2) * AccelScale;
-
-            const uint8_t *gyro = buffer + GyroOffset;
-            rawData->motion.gyro[0] = ReadInt16(gyro) * GyroScale - m_gyroBias[0];
-            rawData->motion.gyro[1] = ReadInt16(gyro + 4) * GyroScale - m_gyroBias[2];
-            rawData->motion.gyro[2] = -(ReadInt16(gyro + 2) * GyroScale - m_gyroBias[1]);
+            float &x = m_state.analog[stick.x];
+            float &y = m_state.analog[stick.y];
+            ParseStick(buffer + stick.offset, pad.sticks[stick.calibration], &x, &y);
+            Rotate(layout->turn, x, y);
         }
 
+        if (layout->motion)
+        {
+            NormalizedMotion &motion = m_state.motion;
+
+            const uint8_t *accel = buffer + AccelOffset;
+            motion.accel[0] = ReadInt16(accel) * AccelScale;
+            motion.accel[1] = ReadInt16(accel + 4) * AccelScale;
+            motion.accel[2] = -ReadInt16(accel + 2) * AccelScale;
+            Rotate(layout->turn, motion.accel[0], motion.accel[2]);
+
+            const uint8_t *gyro = buffer + GyroOffset;
+            motion.gyro[0] = ReadInt16(gyro) * GyroScale - pad.gyroBias[0];
+            motion.gyro[1] = ReadInt16(gyro + 4) * GyroScale - pad.gyroBias[2];
+            motion.gyro[2] = -(ReadInt16(gyro + 2) * GyroScale - pad.gyroBias[1]);
+            Rotate(layout->turn, motion.gyro[0], motion.gyro[2]);
+        }
+
+        *rawData = m_state;
         return Status::Success;
     }
 
@@ -539,17 +679,38 @@ namespace controllerlib
 
     Status Switch2ProController::SendRumble()
     {
-        const bool bluetooth = m_transport == Transport::Bluetooth;
-        const int frames = bluetooth ? BluetoothRumbleFrames : 1;
-
-        uint8_t packet[ReportSize]{};
-        packet[0] = bluetooth ? 0x00 : RumbleReportId;
-        EncodeRumble(packet + RumbleLeftOffset, m_rumbleCounter, m_rumble.left, frames);
-        EncodeRumble(packet + RumbleRightOffset, m_rumbleCounter, m_rumble.right, frames);
+        Status result = Status::Success;
+        for (Pad &pad : m_pads)
+        {
+            const Status sent = SendRumble(pad);
+            if (sent != Status::Success)
+                result = sent;
+        }
 
         m_rumbleCounter++;
         m_rumbleSentAt = std::chrono::steady_clock::now();
-        return m_outPipe[0]->Write(packet, bluetooth ? BluetoothRumbleSize : sizeof(packet));
+        return result;
+    }
+
+    Status Switch2ProController::SendRumble(Pad &pad)
+    {
+        uint8_t packet[ReportSize]{};
+
+        // A Joy-Con 2 has a single actuator.
+        if (pad.model != Model::Pro)
+        {
+            const RumbleActuator &actuator = !IsPair() ? Strongest(m_rumble) : pad.model == Model::JoyConLeft ? m_rumble.left : m_rumble.right;
+            EncodeRumble(packet + RumbleLeftOffset, m_rumbleCounter, actuator, BluetoothRumbleFrames);
+            return pad.reportOut->Write(packet, JoyConRumbleSize);
+        }
+
+        const bool bluetooth = m_transport == Transport::Bluetooth;
+        const int frames = bluetooth ? BluetoothRumbleFrames : 1;
+
+        packet[0] = bluetooth ? 0x00 : RumbleReportId;
+        EncodeRumble(packet + RumbleLeftOffset, m_rumbleCounter, m_rumble.left, frames);
+        EncodeRumble(packet + RumbleRightOffset, m_rumbleCounter, m_rumble.right, frames);
+        return pad.reportOut->Write(packet, bluetooth ? BluetoothRumbleSize : sizeof(packet));
     }
 
     size_t Switch2ProController::GetMaxInputBufferSize()

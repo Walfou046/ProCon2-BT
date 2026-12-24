@@ -278,11 +278,14 @@ flavour under test ([ams](../src/platform/ams/) or [libnx](../src/platform/libnx
 3. Put the console to sleep, wake it, and hold SYNC again.
 4. Take the pad out of range until it disconnects, come back and hold SYNC again.
 5. Repeat step 2 with a pair of Joy-Cons connected and in use.
+6. Hold SYNC on a Joy-Con 2 and play with it sideways, then hold SYNC on the other one. Check the
+   buttons, sticks, motion and rumble of both, then take one out of range. Start again with the other.
 
 **Expected result:**
 - The log shows `Bluetooth: Switch 2 Pro Controller found`, then `Created the device for input: 0`, and
   after a minute `Bluetooth: ... reports in the first 60 s` with about 4000 reports. The last
   `Bluetooth: one report every N ms` line says 15 ms.
+- The two Joy-Con 2 become one controller, and the one that remains is held sideways again.
 - The console sleeps and wakes normally, and the other controllers are not disturbed.
 
 **If this test fails, investigate:**
