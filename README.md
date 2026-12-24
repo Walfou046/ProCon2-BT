@@ -502,6 +502,7 @@ For an in-depth explanation of how sys-con works, see [doc/ARCHITECTURE.md](doc/
 In order to debug the applicaiton, you can directly refer to the logs available there: `/config/sys-con/log.txt`.
 
 ## Credits
+- **The authors of [sys-con](https://github.com/o0Zz/sys-con)**, who wrote the project ProCon2-BT is built on: [o0Zz](https://github.com/o0Zz), [cathery](https://github.com/cathery), [patters-match](https://github.com/patters-match), [gingerphoenix10](https://github.com/gingerphoenix10), [saad-script](https://github.com/saad-script), [Phantop](https://github.com/Phantop), [pixel2user](https://github.com/pixel2user), [arelive](https://github.com/arelive), [WonByOne](https://github.com/WonByOne), [cutarev](https://github.com/cutarev) and [Macarouni](https://github.com/Macarouni). This repository starts from their version 2.1.3 ([9d17be1](https://github.com/o0Zz/sys-con/commit/9d17be1d472bc7038b63ceb5b92e84ece4b11f58)), and its earlier history is on their page.
 - **Texita** For contributions to controller testing and mappings.
 - **gingerphoenix10** For implementing the Steam controller driver.
 - **hagenbui** For the Xbox Wireless Adapter driver ([sys-con-wireless-adapter-xbox](https://github.com/hagenbui/sys-con-wireless-adapter-xbox)), a port of [xow](https://github.com/medusalix/xow) by **medusalix**.
