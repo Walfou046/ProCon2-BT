@@ -382,6 +382,8 @@ namespace syscon::config
                 if (parseIntInRange(name, value, 1, 65535, &number))
                     ini_data->global_config->network_controller_port = static_cast<uint16_t>(number);
             }
+            else if (nameStr == "switch2pro_bluetooth")
+                ini_data->global_config->switch2pro_bluetooth = (atoi(value) == 0) ? false : true;
             else if (nameStr == "mode")
             {
                 std::string modeStr = convertToLowercase(value);

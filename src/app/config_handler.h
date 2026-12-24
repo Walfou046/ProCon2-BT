@@ -97,6 +97,9 @@ namespace syscon::config
         // src/app/network_module.h and tools/networkpad.py.
         bool network_controller{false};
         uint16_t network_controller_port{56789};
+
+        // Looks for a Switch 2 Pro Controller over Bluetooth, see src/app/bluetooth_module.h.
+        bool switch2pro_bluetooth{false};
     };
 
     void Initialize(IFileManager &fileManager);

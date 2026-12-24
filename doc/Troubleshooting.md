@@ -182,7 +182,7 @@ In the `/config/sys-con/config.ini`, you need to find your controller (\[VID/PID
  - wii (Wii U GameCube adapter)
  - sinput (SInput HID gamepads, e.g. the HOJA ProGCC in SInput mode)
  - steam2026 (Steam Controller 2026)
- - switch2pro (Switch 2 Pro Controller over USB)
+ - switch2pro (Switch 2 Pro Controller)
 
 Any other value, or no `driver=` at all, uses the generic HID driver (this is how DualShock 4 pads work: the `[dualshock4]` profile has no `driver=`).
 

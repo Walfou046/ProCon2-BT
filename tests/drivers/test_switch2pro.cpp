@@ -814,4 +814,11 @@ TEST(Controller, test_switch2pro_shipped_profile)
         EXPECT_TRUE(config.buttonsPin[button][0] == pin);
         EXPECT_TRUE(config.buttonsPin[button][1] == PinId{});
     }
+
+    for (AnalogAxis axis : {AnalogAxis::X, AnalogAxis::Y, AnalogAxis::Z, AnalogAxis::Rz})
+        EXPECT_EQ(config.analogDeadzonePercent[axis], 10);
+
+    ::syscon::config::GlobalConfig global;
+    ::syscon::config::LoadGlobalConfig(CONFIG_FULLPATH_PROJECT, &global);
+    EXPECT_TRUE(global.switch2pro_bluetooth);
 }

@@ -3,6 +3,7 @@
 #include "config_handler.h"
 #include "controller_handler.h"
 #include "network_module.h"
+#include "bluetooth_module.h"
 #include "logger.h"
 
 namespace syscon::psc
@@ -43,11 +44,15 @@ namespace syscon::psc
                             case PscPmState_ReadyAwaken:
                                 ::syscon::logger::LogDebug("Power management: Awake");
                                 if (pscState == PscPmState_Awake)
+                                {
                                     ::syscon::networkpad::OnWake();
+                                    ::syscon::bluetooth::OnWake();
+                                }
                                 break;
                             case PscPmState_ReadyShutdown:
                             case PscPmState_ReadySleep:
                                 ::syscon::logger::LogDebug(pscState == PscPmState_ReadyShutdown ? "Power management: Shutdown" : "Power management: Sleep");
+                                ::syscon::bluetooth::OnSleep();
                                 controllers::Clear();
                                 break;
                             default:

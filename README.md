@@ -5,7 +5,7 @@
 
 ## Description
 Sys-con is a Nintendo Switch module that adds support for all HID and XID joysticks and gamepads to the Nintendo Switch.
-Only **USB** connection is supported (For Bluetooth connection prefer to use ndeadly's [MissionControl](https://github.com/ndeadly/MissionControl))
+Only **USB** connection is supported, except for the [Switch 2 Pro Controller](#switch-2-pro-controller-over-bluetooth) (For Bluetooth connection prefer to use ndeadly's [MissionControl](https://github.com/ndeadly/MissionControl))
 
 ## Installation
 Download the latest zip from the [releases page](https://github.com/o0zz/sys-con/releases). Extract it to your SD card root folder and boot/reboot your switch.
@@ -236,7 +236,7 @@ This configuration allows you to trigger specific buttons using combinations of 
 ### Rumble on a controller without a dedicated driver
 
 Controllers sys-con has a driver for (`xbox`, `xbox360`, `xbox360w`, `xboxone`, `dualshock3`,
-`switch`, `wii` — the Wii U GameCube adapter —, `sinput`, `steam2026` and `xboxadapter`) rumble on their own.
+`switch`, `switch2pro`, `wii` — the Wii U GameCube adapter —, `sinput`, `steam2026` and `xboxadapter`) rumble on their own.
 Any other pad is handled as a generic HID device, and for those you can describe the rumble
 report yourself with `vibration=`:
 
@@ -348,6 +348,20 @@ software keyboard is the place to check a keyboard; the console never draws a mo
 - A device whose `[VID-PID]` names a `driver=` (Steam controllers, for example) keeps its keyboard
   and mouse interfaces for the pad.
 - Requires `discovery_mode=0`, or the device's VID listed in `discovery_vidpid`.
+
+## Switch 2 Pro Controller over Bluetooth
+> **Experimental:** playing with this pad has not been confirmed on a console yet, over USB or Bluetooth.
+
+Hold the pad's SYNC button until its lights scroll: sys-con finds it within a few seconds and
+connects it. Buttons, sticks, motion and rumble are handled (motion and rumble need `mode=mitm`).
+
+- SYNC has to be held for every connection. sys-con writes nothing to the pad, which keeps
+  looking for its own Switch 2 the rest of the time.
+- One pad at a time, and Bluetooth must be enabled on the console (not in airplane mode).
+- The headset jack and waking the console are not supported. GL, GR and C do nothing until they are
+  mapped in the `[switch2pro]` profile.
+- While no such pad is connected, sys-con searches for one 3 seconds out of 8. Set
+  `switch2pro_bluetooth=0` in `[global]` to turn that off.
 
 ## Network controller (for testing)
 sys-con can present a controller that is driven from a PC over the network instead of by

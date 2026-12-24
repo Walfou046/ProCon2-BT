@@ -156,6 +156,13 @@ TEST(ConfigRules, test_in_range_global_values_are_taken)
     EXPECT_EQ(config.discovery_mode, syscon::config::DiscoveryMode::VIDPID);
 }
 
+TEST(ConfigRules, test_switch2pro_bluetooth_is_off_unless_asked_for)
+{
+    EXPECT_FALSE(LoadGlobal("[global]\n").switch2pro_bluetooth);
+    EXPECT_FALSE(LoadGlobal("[global]\nswitch2pro_bluetooth=0\n").switch2pro_bluetooth);
+    EXPECT_TRUE(LoadGlobal("[global]\nswitch2pro_bluetooth=1\n").switch2pro_bluetooth);
+}
+
 TEST(ConfigRules, test_discovery_vidpid_without_a_dash_is_skipped)
 {
     syscon::config::GlobalConfig config = LoadGlobal("[global]\ndiscovery_vidpid=054c,0f0d-0088,054c-*\n");

@@ -14,6 +14,8 @@ namespace syscon::controllers
     Result InsertKeyboard(std::unique_ptr<controllerlib::IUSBDevice> &&device);
     Result InsertMouse(std::unique_ptr<controllerlib::IUSBDevice> &&device);
     void RemoveAllNonPlugged(const std::vector<s32> &interfaceIDsPlugged);
+    // The counterpart for a controller inserted with removable=false.
+    void RemoveNonUsb(uint16_t vendor, uint16_t product);
 
     void SetPollingParameters(int32_t _polling_timeout_ms, s8 _thread_priority);
 

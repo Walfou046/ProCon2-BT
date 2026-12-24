@@ -330,3 +330,23 @@ Three things about it are easy to get wrong:
 - **Sleep destroys it and nothing re-creates it.** Real controllers come back because
   re-acquiring them raises a USB event; this one has no such event, so `psc_module` calls
   `networkpad::OnWake()` explicitly.
+
+---
+
+## The Switch 2 Pro Controller over Bluetooth
+
+Turned on with `switch2pro_bluetooth=1` in `[global]`. The console does not list this pad: it only
+speaks Bluetooth LE, through a vendor GATT service.
+
+- `src/app/bluetooth_module.cpp` owns one thread that scans, connects, and watches the connection.
+  It uses `btm`, which unlike `btm:u` takes no AppletResourceUserId, and `bt` for the GATT traffic.
+- `src/platform/Switch2ProBluetoothDevice.cpp` presents the GATT characteristics as the four USB
+  endpoints `Switch2ProController` opens, so the driver is the same one as over USB. It only differs
+  by its `Transport`: start sequence, flash read command and rumble packet.
+
+Two things about it are easy to get wrong:
+
+- **One `btGetLeEventInfo` per event signal, from one thread at a time.** The module's thread reads
+  until `controllers::Insert` returns, the handler's polling thread afterwards. That is why the
+  subscription to the reports, which has to come last, only writes and never waits for its answer.
+- **Never send the pairing commands (`15/xx`).** They store the console's address in the pad's flash.

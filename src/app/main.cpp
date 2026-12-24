@@ -8,6 +8,7 @@
 #include "config_handler.h"
 #include "psc_module.h"
 #include "network_module.h"
+#include "bluetooth_module.h"
 #include "version.h"
 #include "SwitchHDLHandler.h"
 #include "HidMitm.h"
@@ -121,6 +122,7 @@ namespace syscon
             ::syscon::logger::LogError("USB detection failed to start (Error: 0x%08X): no USB controller will be detected", rc);
 
         ::syscon::networkpad::Initialize(globalConfig);
+        ::syscon::bluetooth::Initialize(globalConfig);
 
         ::syscon::logger::LogDebug("Initializing power supply management ...");
         const Result psc_rc = ::syscon::psc::Initialize();
@@ -139,6 +141,7 @@ namespace syscon
 
         ::syscon::logger::LogDebug("Shutting down sys-con ...");
         ::syscon::psc::Exit();
+        ::syscon::bluetooth::Exit();
         ::syscon::usb::Exit();
         ::syscon::networkpad::Exit();
 

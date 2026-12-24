@@ -266,3 +266,24 @@ controller, and the console stays stable.
 [SwitchMITMHandler.cpp](../src/platform/SwitchMITMHandler.cpp),
 [SwitchMITMManager.cpp](../src/platform/SwitchMITMManager.cpp) and the MITM server of the
 flavour under test ([ams](../src/platform/ams/) or [libnx](../src/platform/libnx/)).
+
+---
+
+## TC14: Switch 2 Pro Controller over Bluetooth
+
+**Steps:**
+1. Boot with the shipped `config.ini` and wait for the Home Menu.
+2. Hold SYNC on the pad until its lights scroll. Check every button, both sticks, then motion and
+   rumble in a game.
+3. Put the console to sleep, wake it, and hold SYNC again.
+4. Take the pad out of range until it disconnects, come back and hold SYNC again.
+5. Repeat step 2 with a pair of Joy-Cons connected and in use.
+
+**Expected result:**
+- The log shows `Bluetooth: Switch 2 Pro Controller found`, then `Created the device for input: 0`, and
+  after a minute `Bluetooth: ... reports in the first 60 s` with about 4000 reports.
+- The console sleeps and wakes normally, and the other controllers are not disturbed.
+
+**If this test fails, investigate:**
+[bluetooth_module.cpp](../src/app/bluetooth_module.cpp) and
+[Switch2ProBluetoothDevice.cpp](../src/platform/Switch2ProBluetoothDevice.cpp).

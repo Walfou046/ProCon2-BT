@@ -121,6 +121,30 @@ namespace syscon::controllers
         }
     }
 
+    void RemoveNonUsb(uint16_t vendor, uint16_t product)
+    {
+        // Destroyed outside controllerMutex, see RemoveAllNonPlugged.
+        std::vector<std::unique_ptr<SwitchDeviceHandler>> removedHandlers;
+
+        {
+            std::lock_guard<std::mutex> scoped_lock(controllerMutex);
+
+            for (auto it = controllerHandlers.begin(); it != controllerHandlers.end();)
+            {
+                if ((*it)->IsRemovable() || (*it)->GetDevice()->GetVendor() != vendor || (*it)->GetDevice()->GetProduct() != product)
+                {
+                    ++it;
+                    continue;
+                }
+
+                syscon::logger::LogInfo("Controller[%04x-%04x] disconnected !", vendor, product);
+
+                removedHandlers.push_back(std::move(*it));
+                it = controllerHandlers.erase(it);
+            }
+        }
+    }
+
     void SetPollingParameters(int32_t _polling_timeout_ms, s8 _polling_thread_priority)
     {
         polling_timeout_ms = _polling_timeout_ms;
