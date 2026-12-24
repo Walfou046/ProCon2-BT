@@ -106,6 +106,10 @@ namespace syscon::config
 
     int LoadGlobalConfig(const std::string &configFullPath, GlobalConfig *config);
 
+    // "057e-*" leaves Nintendo's pads to the console, which has no driver for the Switch 2 Pro
+    // Controller: only an exact 057e-2069 entry excludes that one.
+    bool IsExcluded(const std::vector<ControllerVidPid> &excluded, uint16_t vendor_id, uint16_t product_id);
+
     int LoadControllerConfig(const std::string &configFullPath, controllerlib::ControllerConfig *config, uint16_t vendor_id, uint16_t product_id, bool auto_add_controller, const std::string &default_profile);
 
     // The driver= that [VID-PID] (or its profile) names, without adding the device to the file.

@@ -11,4 +11,5 @@
 #include "drivers/GenericHIDController.h"
 #include "drivers/SInputController.h"
 #include "drivers/SteamController2026.h"
+#include "drivers/Switch2ProController.h"
 #include "drivers/NetworkController.h"

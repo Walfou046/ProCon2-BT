@@ -215,3 +215,28 @@ TEST(ConfigRules, test_vidpid_wildcard_matches_every_product_of_the_vendor)
     EXPECT_TRUE(vendor.Matches(0x057e, 0x2069));
     EXPECT_FALSE(vendor.Matches(0x045e, 0x2009));
 }
+
+TEST(ConfigRules, test_vendor_exclusion_leaves_the_switch2_pro_to_sys_con)
+{
+    using syscon::config::ControllerVidPid;
+    using syscon::config::IsExcluded;
+
+    const std::vector<ControllerVidPid> nintendo{ControllerVidPid("057e-*")};
+    EXPECT_FALSE(IsExcluded(nintendo, 0x057e, 0x2069));
+    for (uint16_t product : {0x2006, 0x2007, 0x2009, 0x200e, 0x0337, 0x2066, 0x2067, 0x2073})
+        EXPECT_TRUE(IsExcluded(nintendo, 0x057e, product)) << std::hex << product;
+    EXPECT_FALSE(IsExcluded(nintendo, 0x054c, 0x2069));
+
+    EXPECT_FALSE(IsExcluded({}, 0x057e, 0x2069));
+    EXPECT_FALSE(IsExcluded({}, 0x057e, 0x2009));
+}
+
+TEST(ConfigRules, test_exact_exclusion_applies_to_the_switch2_pro)
+{
+    using syscon::config::ControllerVidPid;
+    using syscon::config::IsExcluded;
+
+    EXPECT_TRUE(IsExcluded({ControllerVidPid("057e-2069")}, 0x057e, 0x2069));
+    EXPECT_TRUE(IsExcluded({ControllerVidPid("057e-*"), ControllerVidPid("057e-2069")}, 0x057e, 0x2069));
+    EXPECT_FALSE(IsExcluded({ControllerVidPid("057e-2069")}, 0x057e, 0x2009));
+}

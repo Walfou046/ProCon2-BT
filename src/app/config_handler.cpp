@@ -2,6 +2,7 @@
 
 #include "logger.h"
 #include "ini.h"
+#include "drivers/Switch2ProController.h"
 #include <algorithm>
 
 #include <array>
@@ -795,6 +796,14 @@ namespace syscon::config
             syscon::logger::LogInfo("Controller successfully loaded (B=%d, A=%d, Y=%d, X=%d, ...) !", config->buttonsPin[GamepadButton::B][0], config->buttonsPin[GamepadButton::A][0], config->buttonsPin[GamepadButton::Y][0], config->buttonsPin[GamepadButton::X][0]);
 
         return 0;
+    }
+
+    bool IsExcluded(const std::vector<ControllerVidPid> &excluded, uint16_t vendor_id, uint16_t product_id)
+    {
+        const bool is_switch2_pro = vendor_id == Switch2ProController::VendorId && product_id == Switch2ProController::ProductId;
+
+        return std::any_of(excluded.begin(), excluded.end(), [&](const ControllerVidPid &vidpid)
+                           { return vidpid.Matches(vendor_id, product_id) && (vidpid.pid != 0 || !is_switch2_pro); });
     }
 
     std::string FindControllerDriver(const std::string &configFullPath, uint16_t vendor_id, uint16_t product_id)

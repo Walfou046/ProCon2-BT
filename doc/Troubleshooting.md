@@ -182,6 +182,7 @@ In the `/config/sys-con/config.ini`, you need to find your controller (\[VID/PID
  - wii (Wii U GameCube adapter)
  - sinput (SInput HID gamepads, e.g. the HOJA ProGCC in SInput mode)
  - steam2026 (Steam Controller 2026)
+ - switch2pro (Switch 2 Pro Controller over USB)
 
 Any other value, or no `driver=` at all, uses the generic HID driver (this is how DualShock 4 pads work: the `[dualshock4]` profile has no `driver=`).
 
@@ -202,7 +203,7 @@ Most of the time it's one of below reasons:
 
 ## My official Switch controller don't works when sys-con is enabled
 This problem occurs when sys-con takes the controller before the console does.
-sys-con leaves every Nintendo device to the console through `discovery_exclude_vidpid=057e-*`.
+sys-con leaves every Nintendo device to the console through `discovery_exclude_vidpid=057e-*`, except the Switch 2 Pro Controller (`057e-2069`), which the console cannot drive.
 
 1. Edit the `/config/sys-con/config.ini` and make sure `discovery_exclude_vidpid=` contains `057e-*` (or your controller's VID-PID).
 2. Reboot the switch.

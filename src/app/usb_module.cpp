@@ -78,6 +78,7 @@ namespace syscon::usb
         constexpr Probe BuiltInProbes[] = {
             {{.Flags = InterfaceVidPid, .idVendor = 0x045e, .idProduct = 0x02e6}, DeviceKind::Gamepad, "xboxadapter", true},
             {{.Flags = InterfaceVidPid, .idVendor = 0x045e, .idProduct = 0x02fe}, DeviceKind::Gamepad, "xboxadapter", true},
+            {{.Flags = InterfaceVidPid, .idVendor = Switch2ProController::VendorId, .idProduct = Switch2ProController::ProductId}, DeviceKind::Gamepad, "switch2pro", false},
             {{.Flags = InterfaceClassSubClassProtocol, .bInterfaceClass = USB_CLASS_VENDOR_SPEC, .bInterfaceSubClass = 0x5D, .bInterfaceProtocol = 0x01}, DeviceKind::Gamepad, "xbox360", true},
             {{.Flags = InterfaceClassSubClassProtocol, .bInterfaceClass = USB_CLASS_VENDOR_SPEC, .bInterfaceSubClass = 0x5D, .bInterfaceProtocol = 0x81}, DeviceKind::Gamepad, "xbox360w", true},
             {{.Flags = InterfaceClassSubClassProtocol, .bInterfaceClass = USB_CLASS_VENDOR_SPEC, .bInterfaceSubClass = 0x47, .bInterfaceProtocol = 0xD0}, DeviceKind::Gamepad, "xboxone", true},
@@ -132,8 +133,29 @@ namespace syscon::usb
 
         bool IsExcluded(const UsbHsInterface &interface)
         {
-            return std::any_of(g_excluded_vidpid.begin(), g_excluded_vidpid.end(), [&interface](const syscon::config::ControllerVidPid &vidpid)
-                               { return vidpid.Matches(interface.device_desc.idVendor, interface.device_desc.idProduct); });
+            return syscon::config::IsExcluded(g_excluded_vidpid, interface.device_desc.idVendor, interface.device_desc.idProduct);
+        }
+
+        bool IsSwitch2Pro(const UsbHsInterface &interface)
+        {
+            return interface.device_desc.idVendor == Switch2ProController::VendorId && interface.device_desc.idProduct == Switch2ProController::ProductId;
+        }
+
+        /*
+            The driver needs the pad's HID and command interfaces together, so neither is taken
+            before both are there. Its audio interfaces never are: they stay with the console.
+        */
+        bool IsUsableSwitch2ProInterface(const UsbHsInterface &interface, const UsbHsInterface *found, s32 total)
+        {
+            const auto hasInterface = [&](u8 number)
+            {
+                return std::any_of(found, found + total, [&](const UsbHsInterface &other)
+                                   { return other.busID == interface.busID && other.deviceID == interface.deviceID && other.inf.interface_desc.bInterfaceNumber == number; });
+            };
+
+            const u8 number = interface.inf.interface_desc.bInterfaceNumber;
+            return (number == Switch2ProController::HidInterfaceNumber || number == Switch2ProController::CommandInterfaceNumber) &&
+                   hasInterface(Switch2ProController::HidInterfaceNumber) && hasInterface(Switch2ProController::CommandInterfaceNumber);
         }
 
         void Reject(const UsbHsInterface *interfaces, s32 count)
@@ -171,6 +193,9 @@ namespace syscon::usb
             for (s32 i = 0; i < total; i++)
             {
                 if (IsRejected(found[i]) || IsExcluded(found[i]))
+                    continue;
+
+                if (IsSwitch2Pro(found[i]) && !IsUsableSwitch2ProInterface(found[i], found, total))
                     continue;
 
                 if (count == 0)

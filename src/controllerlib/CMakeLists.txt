@@ -120,6 +120,7 @@ set(SRC_FILES
     drivers/NetworkController.cpp
     drivers/SInputController.cpp
     drivers/SteamController2026.cpp
+    drivers/Switch2ProController.cpp
     drivers/SwitchController.cpp
     drivers/WiiController.cpp
     drivers/Xbox360Controller.cpp
@@ -152,6 +153,7 @@ set(HEADER_FILES
     drivers/NetworkController.h
     drivers/SInputController.h
     drivers/SteamController2026.h
+    drivers/Switch2ProController.h
     drivers/SwitchController.h
     drivers/WiiController.h
     drivers/Xbox360Controller.h
