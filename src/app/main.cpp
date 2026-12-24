@@ -74,7 +74,7 @@ namespace syscon
 
         u32 version = hosversionGet();
         ::syscon::logger::LogInfo("-----------------------------------------------------");
-        ::syscon::logger::LogInfo("SYS-CON started %s+%d-%s (Build date: %s %s) - https://github.com/o0Zz/sys-con", version::syscon_tag, version::syscon_commit_count, version::syscon_git_hash, __DATE__, __TIME__);
+        ::syscon::logger::LogInfo("ProCon2-BT (unofficial variant of SYS-CON) started %s+%d-%s (Build date: %s %s) - https://github.com/Walfou046/ProCon2-BT", version::syscon_tag, version::syscon_commit_count, version::syscon_git_hash, __DATE__, __TIME__);
         ::syscon::logger::LogInfo("OS version: %d.%d.%d", HOSVER_MAJOR(version), HOSVER_MINOR(version), HOSVER_MICRO(version));
 
         ::syscon::logger::LogDebug("Initializing configuration ...");

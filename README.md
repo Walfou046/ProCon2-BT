@@ -1,3 +1,21 @@
+# ProCon2-BT
+
+**An unofficial variant of [sys-con](https://github.com/o0Zz/sys-con) by o0Zz. It lets a Switch 1 running Atmosphère use a
+Switch 2 Pro Controller over Bluetooth, without a cable or a dongle.**
+
+**[Download the beta](../../releases)** · [How to connect the pad](#switch-2-pro-controller-over-bluetooth)
+
+- **No noticeable input lag.** ProCon2-BT asks the console for a connection 3x faster than the one it gave by default (15 ms instead of 45 ms).
+- **It is sys-con, plus this controller.** It does everything sys-con 2.1.3 does, and it takes its place on the SD card: use one or the other, not both.
+- **Tested on one console only:** firmware 23.0.1, Atmosphère 1.12.2, emuMMC, handheld mode.
+- **Not confirmed yet:** rumble, motion, docked mode, playing with Joy-Cons at the same time, USB.
+- **Problems with this variant:** please open an issue here, not on the original project.
+
+ProCon2-BT is not affiliated with o0Zz, Atmosphère or Nintendo. It is distributed under the same license as sys-con, the
+[GPLv3](LICENSE). Everything below is sys-con's own documentation, with the parts about this controller added.
+
+---
+
 # Sys-con
 
 #### Connect any USB controller to your Nintendo Switch ! 
@@ -8,7 +26,7 @@ Sys-con is a Nintendo Switch module that adds support for all HID and XID joysti
 Only **USB** connection is supported, except for the [Switch 2 Pro Controller](#switch-2-pro-controller-over-bluetooth) (For Bluetooth connection prefer to use ndeadly's [MissionControl](https://github.com/ndeadly/MissionControl))
 
 ## Installation
-Download the latest zip from the [releases page](https://github.com/o0zz/sys-con/releases). Extract it to your SD card root folder and boot/reboot your switch.
+Download the latest zip from the [releases page](../../releases). Extract it to your SD card root folder and boot/reboot your switch.
 
 ## Configuration
 sys-con comes with a configuration folder located in `/config/sys-con/`. It contains configuration for controllers (Button mappings, sticks configuration, triggers configuration, deadzones...).
@@ -412,7 +430,7 @@ All contributions are welcome, you can be a simple user or developer, if you did
 ## Building (For developers)
 
 Don't download the project as ZIP as it will not copy submodules properly, prefer a git clone:
-`git clone --recurse-submodules -j8 https://github.com/o0Zz/sys-con.git`
+`git clone --recurse-submodules -j8 https://github.com/Walfou046/ProCon2-BT.git`
 
 > **Updating an existing clone?** The submodules moved from `lib/` to `external/`. After
 > pulling, run `git submodule sync --recursive && git submodule update --init --recursive`,

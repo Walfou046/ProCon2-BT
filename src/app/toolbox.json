@@ -1,5 +1,5 @@
 {
-	"name"  : "sys-con",
+	"name"  : "ProCon2-BT (sys-con)",
 	"tid"   : "690000000000000D",
 	"requires_reboot": true
 }
