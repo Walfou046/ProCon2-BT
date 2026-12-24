@@ -229,6 +229,7 @@ namespace syscon::usb
             {"wii", "Wii", MakeController<WiiController>},
             {"sinput", "SInput", MakeController<SInputController>},
             {"steam2026", "Steam Controller 2026", MakeController<SteamController2026>},
+            {"switch2pro", "Switch 2 Pro", MakeController<Switch2ProController>},
         };
 
         // A start that fails rejects the interfaces it was given until they are replugged.
