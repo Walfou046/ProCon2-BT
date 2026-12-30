@@ -885,20 +885,24 @@ TEST(Controller, test_switch2pro_joycons_start_sequence)
 
 TEST(Controller, test_switch2pro_lights_show_the_player)
 {
-    const std::vector<std::pair<int, uint8_t>> expected{{1, 0x01}, {2, 0x03}, {3, 0x07}, {4, 0x0F}};
+    const std::vector<std::pair<int, uint8_t>> expected{{2, 0x03}, {1, 0x01}, {3, 0x07}, {4, 0x0F}, {5, 0x09}, {8, 0x06}};
 
+    JoyConFixture fixture({Model::JoyConLeft, Model::JoyConRight});
+    size_t sent = fixture.joyCons->front().Endpoint(0x02).writes.size();
     for (const auto &[player, lights] : expected)
     {
-        LogRecord log;
-        auto device = std::make_unique<FakeJoyCons>(2);
-        std::deque<FakeJoyCon> &joyCons = device->joyCons;
-        Switch2ProController controller(std::move(device), ControllerConfig{}, std::make_unique<RecordingLogger>(log), Switch2ProController::Transport::Bluetooth, {Model::JoyConLeft, Model::JoyConRight}, player);
-        ASSERT_EQ(controller.Initialize(), Status::Success);
+        fixture.controller->SetPlayer(0, player);
+        sent++;
 
         const Bytes command{0x09, 0x91, 0x01, 0x07, 0x00, 0x08, 0x00, 0x00, lights, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
-        for (FakeJoyCon &joyCon : joyCons)
-            EXPECT_EQ(joyCon.Endpoint(0x02).writes[1], command);
+        for (FakeJoyCon &joyCon : *fixture.joyCons)
+        {
+            EXPECT_EQ(joyCon.Endpoint(0x02).writes.size(), sent);
+            EXPECT_EQ(joyCon.Endpoint(0x02).writes.back(), command);
+        }
     }
+    EXPECT_TRUE(fixture.log.errors.empty());
+    EXPECT_TRUE(fixture.log.warnings.empty());
 }
 
 TEST(Controller, test_switch2pro_c_button_in_a_raw_report)

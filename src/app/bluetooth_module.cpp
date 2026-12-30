@@ -63,6 +63,18 @@ namespace syscon::bluetooth
             .slave_latency = 0,
             .supervision_tout = SilenceTimeoutMs / 10, // 10 ms units
         };
+        /*
+            With the console's own controllers around, one report per interval is enough: left to itself a
+            Pro Controller sent five, a third of the radio time.
+        */
+        constexpr BtdrvBleConnectionParameter SharedFastLink{
+            .min_conn_interval = FastLink.min_conn_interval,
+            .max_conn_interval = FastLink.max_conn_interval,
+            .min_ce_length = 0,
+            .max_ce_length = 4, // 0.625 ms units
+            .slave_latency = FastLink.slave_latency,
+            .supervision_tout = FastLink.supervision_tout,
+        };
         constexpr u64 SlowReportMs = 20;
         constexpr u64 SpeedCheckMs = 5000;
         constexpr int MaxSpeedRequests = 5;
@@ -145,6 +157,48 @@ namespace syscon::bluetooth
             return FindConnection(&found, [connection](const BtdrvBleConnectionInfo &info) { return info.connection_handle == connection; });
         }
 
+        /*
+            The console's own controllers, which share the radio with these pads. It makes room for each one
+            that joins, and a Joy-Con seldom comes alone: until they settle, the radio is left to them.
+        */
+        class OtherControllers
+        {
+        public:
+            void Update()
+            {
+                const u64 now = NowMs();
+                if (now - m_updated < UpdateMs)
+                    return;
+                m_updated = now;
+
+                static BtmConnectedDeviceV13 devices[10];
+                s32 count = 0;
+                if (!Check("listing the other controllers", btmGetDeviceCondition(BtmProfile_Hid, devices, std::size(devices), &count)) || count == m_count)
+                    return;
+
+                if (m_count)
+                    m_settled_at = now + SettleMs;
+                m_count = count;
+
+                syscon::logger::LogInfo("Bluetooth: %d other controllers connected", static_cast<int>(count));
+                for (const BtmConnectedDeviceV13 &device : std::span(devices).first(std::clamp<s32>(count, 0, std::size(devices))))
+                    syscon::logger::LogInfo("Bluetooth: - %.*s", static_cast<int>(sizeof(device.name)), device.name);
+            }
+
+            bool AreSettling() const { return NowMs() < m_settled_at; }
+            bool Any() const { return m_count.value_or(0) != 0; }
+
+        private:
+            static constexpr u64 UpdateMs = 500;
+            static constexpr u64 SettleMs = 15000;
+
+            std::optional<s32> m_count{};
+            u64 m_updated{0};
+            u64 m_settled_at{0};
+        };
+
+        OtherControllers g_others;
+
         // btdrv's SetBleConnectionParameter. btm sets the flag too when it changes a live connection.
         void RequestFastLink(const BtdrvAddress &address)
         {
@@ -154,12 +208,12 @@ namespace syscon::bluetooth
                 u8 flag;
                 u8 pad;
                 BtdrvBleConnectionParameter parameter;
-            } in{address, 1, 0, FastLink};
+            } in{address, 1, 0, g_others.Any() ? SharedFastLink : FastLink};
 
             Check("requesting a faster connection", serviceDispatchIn(&g_btdrv, 51, in));
         }
 
-        // The console sets the interval again on its own, for instance when a Joy-Con connects.
+        // The console sets the interval again on its own, to make room for a controller that joins.
         class SpeedKeeper
         {
         public:
@@ -169,11 +223,18 @@ namespace syscon::bluetooth
                   m_checked(now),
                   m_count(count)
             {
-                RequestFastLink(m_address);
             }
 
             void Update(u64 now, u32 count)
             {
+                const bool yielding = g_others.AreSettling();
+                if (!yielding && m_yielding)
+                {
+                    m_requests = 0;
+                    RequestFastLink(m_address);
+                }
+                m_yielding = yielding;
+
                 if (now - m_checked < SpeedCheckMs || count == m_count)
                     return;
 
@@ -188,10 +249,11 @@ namespace syscon::bluetooth
                 m_slow = slow;
 
                 if (!slow)
-                {
                     m_requests = 0;
-                }
-                else if (m_requests < MaxSpeedRequests)
+                if (!slow || m_yielding)
+                    return;
+
+                if (m_requests < MaxSpeedRequests)
                 {
                     m_requests++;
                     RequestFastLink(m_address);
@@ -209,6 +271,8 @@ namespace syscon::bluetooth
             u64 m_checked;
             u32 m_count;
             int m_requests{0};
+            // The first request goes out as soon as nothing holds it back.
+            bool m_yielding{true};
             bool m_slow{false};
             bool m_logged{false};
         };
@@ -300,8 +364,6 @@ namespace syscon::bluetooth
         // A Pro Controller, a Joy-Con 2 alone, or a (L) followed by a (R).
         struct Controller
         {
-            // What the lights of its pads show.
-            int player;
             std::vector<Pad> pads{};
             // Empty while the controller is not in play.
             std::optional<u32> id{};
@@ -313,14 +375,6 @@ namespace syscon::bluetooth
         std::vector<Controller> g_controllers;
         std::optional<BtmBleDataPath> g_data_path;
         u64 g_search_end = 0;
-
-        int FindFreePlayer()
-        {
-            int player = 1;
-            while (std::ranges::find(g_controllers, player, &Controller::player) != g_controllers.end())
-                player++;
-            return player;
-        }
 
         size_t CountPads()
         {
@@ -350,6 +404,7 @@ namespace syscon::bluetooth
             const u64 deadline = NowMs() + timeout_ms;
             while (g_running && g_awake && CheckPads())
             {
+                g_others.Update();
                 if (condition())
                     return true;
                 if (NowMs() >= deadline)
@@ -481,8 +536,12 @@ namespace syscon::bluetooth
             if (!Check("starting the scan", btmStartBleScanForGeneral(filter)))
                 return false;
 
-            const bool found = WaitUntil(ScanMs, [&]
-                                         {
+            bool found = false;
+            WaitUntil(ScanMs, [&]
+                      {
+                if (g_others.AreSettling())
+                    return true;
+
                 BtdrvBleScanResult results[10];
                 u8 count = 0;
                 if (!Check("reading the scan results", btmGetBleScanResultsForGeneral(results, std::size(results), &count)))
@@ -493,6 +552,7 @@ namespace syscon::bluetooth
                     if (Switch2ProController::IsPairingAdvertisement(results[i].unk_x7, model))
                     {
                         *address = results[i].addr;
+                        found = true;
                         return true;
                     }
 
@@ -629,7 +689,7 @@ namespace syscon::bluetooth
             }
 
             auto driver = std::make_unique<Switch2ProController>(std::make_unique<Switch2ProBluetoothDevice>(std::move(links)), config,
-                                                                 std::make_unique<syscon::logger::Logger>(), Switch2ProController::Transport::Bluetooth, models, controller.player);
+                                                                 std::make_unique<syscon::logger::Logger>(), Switch2ProController::Transport::Bluetooth, models);
             u32 id;
             if (R_FAILED(controllers::InsertNonUsb(std::move(driver), &id)))
             {
@@ -736,7 +796,7 @@ namespace syscon::bluetooth
             if (controller != nullptr)
                 StopController(*controller);
             else
-                controller = &g_controllers.emplace_back(Controller{.player = FindFreePlayer()});
+                controller = &g_controllers.emplace_back();
 
             std::vector<Pad> &pads = controller->pads;
             pads.insert(model == Model::JoyConLeft ? pads.begin() : pads.end(), Pad{.model = model, .address = address, .connection = connection, .service = service});
@@ -744,28 +804,13 @@ namespace syscon::bluetooth
             ExtendSearch();
         }
 
-        // Nintendo documents no limit for its own controllers beside these pads: the log is there to show it.
-        void LogControllerCount()
-        {
-            static s32 logged_others = 0;
-            static size_t logged_pads = 0;
-
-            BtmConnectedDeviceV13 devices[10];
-            s32 others = 0;
-            if (!Check("listing the other controllers", btmGetDeviceCondition(BtmProfile_Hid, devices, std::size(devices), &others)))
-                return;
-
-            const size_t pads = CountPads();
-            if (others != logged_others || pads != logged_pads)
-                syscon::logger::LogInfo("Bluetooth: %d Switch 2 pads and %d other controllers connected", static_cast<int>(pads), static_cast<int>(others));
-            logged_others = others;
-            logged_pads = pads;
-        }
-
         bool ScanAndAddPad()
         {
             for (Model model : GetWantedModels())
             {
+                if (g_others.AreSettling())
+                    return false;
+
                 BtdrvAddress address;
                 if (Scan(model, &address))
                 {
@@ -827,7 +872,6 @@ namespace syscon::bluetooth
                     continue;
                 }
 
-                LogControllerCount();
                 if (!ScanAndAddPad())
                     Pause(ScanPauseMs);
             }

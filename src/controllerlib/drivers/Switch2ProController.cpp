@@ -61,6 +61,8 @@ namespace controllerlib
             MakePlayerLed(1),
         };
 
+        // The lights are set again once the console has given the pad its player number.
+        constexpr Switch2ProCommand BluetoothGreeting[] = {FirstCommand, MakePlayerLed(1), FeatureMask};
         // Over Bluetooth, subscribing to a report selects and starts it.
         constexpr Switch2ProCommand BluetoothStart[] = {RumbleSetup, EnableFeatures};
 
@@ -239,10 +241,9 @@ namespace controllerlib
         }
     } // namespace
 
-    Switch2ProController::Switch2ProController(std::unique_ptr<IUSBDevice> &&device, const ControllerConfig &config, std::unique_ptr<ILogger> &&logger, Transport transport, const std::vector<Model> &models, int player)
+    Switch2ProController::Switch2ProController(std::unique_ptr<IUSBDevice> &&device, const ControllerConfig &config, std::unique_ptr<ILogger> &&logger, Transport transport, const std::vector<Model> &models)
         : BaseController(std::move(device), config, std::move(logger)),
-          m_transport(transport),
-          m_player(player)
+          m_transport(transport)
     {
         for (Model model : models)
             m_pads.emplace_back().model = model;
@@ -393,8 +394,7 @@ namespace controllerlib
         const bool bluetooth = m_transport == Transport::Bluetooth;
         Status result = Status::Success;
 
-        const Switch2ProCommand bluetoothGreeting[] = {FirstCommand, MakePlayerLed(m_player), FeatureMask};
-        if (bluetooth && (result = SendCommands(pad, bluetoothGreeting)) != Status::Success)
+        if (bluetooth && (result = SendCommands(pad, BluetoothGreeting)) != Status::Success)
             return result;
         if ((result = ReadStickCalibration(pad)) != Status::Success)
             return result;
@@ -405,6 +405,15 @@ namespace controllerlib
 
         m_logger->Log(LogLevel::Info, "Switch2Pro: Start sequence sent to the pad %04x, waiting for reports", static_cast<unsigned>(pad.model));
         return Status::Success;
+    }
+
+    // Waits for the answer of each pad, about 50 ms over Bluetooth.
+    void Switch2ProController::SetPlayer(uint16_t input_idx, int player)
+    {
+        (void)input_idx;
+        const Switch2ProCommand command[] = {MakePlayerLed(player)};
+        for (Pad &pad : m_pads)
+            (void)SendCommands(pad, command);
     }
 
     Status Switch2ProController::SendCommands(Pad &pad, std::span<const Switch2ProCommand> commands)

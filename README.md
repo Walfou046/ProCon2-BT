@@ -5,7 +5,7 @@ Joy-Con 2 and the Switch 2 Pro Controller over Bluetooth, without a cable or a d
 
 **[Download version 2.1](../../releases)** · [How to connect a controller](#switch-2-controllers-over-bluetooth)
 
-- **New in 2.1: up to four Switch 2 controllers at once,** and a fix for a freeze when starting another game. Neither has been confirmed on a console yet.
+- **New in 2.1: up to four Switch 2 controllers at once,** and fixes for a freeze when starting another game, for the lights and for the original Joy-Cons. They have not been confirmed on a console yet.
 - **Joy-Con 2:** a (L) and a (R) make one controller, and one alone is held sideways. Rumble and motion work.
 - **No noticeable input lag.** ProCon2-BT asks the console for a connection 3x faster than the one it gave by default (15 ms instead of 45 ms).
 - **It is sys-con, plus these controllers.** It does everything sys-con 2.1.3 does, and it takes its place on the SD card: use one or the other, not both.
@@ -387,9 +387,11 @@ two pairs of Joy-Con 2, or one pair and two Pro Controllers.
 - Hold SYNC on one controller at a time. The next one can take up to 30 seconds to be found.
 - sys-con looks for more controllers for 3 minutes after one comes or goes, then stops. Press C on a
   connected one to start again (the Joy-Con 2 (L) has no C button).
-- The lights number the Switch 2 controllers only. The console may give them another player number when its
-  own controllers are connected too.
-- How many of the console's own controllers fit beside them is up to the console. The log counts both.
+- The lights show the player number the console gave (in `mode=hiddbg`, always player 1). It gives the first
+  free one, in the order the controllers connect or press L+R on the "Change Grip/Order" screen.
+- When one of the console's own controllers connects, sys-con leaves the radio to them for 15 seconds: it
+  stops searching, and the Switch 2 controllers may answer more slowly meanwhile.
+- How many of the console's own controllers fit beside them is up to the console. The log lists them.
 
 ### Joy-Con 2
 Hold SYNC on each Joy-Con 2, one after the other.

@@ -213,7 +213,10 @@ Result SwitchMITMHandler::AttachController(uint16_t input_idx)
 
     syscon::logger::LogInfo("SwitchMITMHandler[%04x-%04x] Created the device for input: %d, the console gave it player %d", m_controller->GetDevice()->GetVendor(), m_controller->GetDevice()->GetProduct(), input_idx, player_idx + 1);
 
-    return PublishInitialState(input_idx);
+    rc = PublishInitialState(input_idx);
+    if (R_SUCCEEDED(rc))
+        m_controller->SetPlayer(input_idx, player_idx + 1);
+    return rc;
 }
 
 /*

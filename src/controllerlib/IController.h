@@ -58,6 +58,13 @@ namespace controllerlib
 
         virtual Status SetRumble(uint16_t input_idx, const RumbleValue &rumble) = 0;
 
+        // The player the console made of this input, from 1. For the pads whose lights show it.
+        virtual void SetPlayer(uint16_t input_idx, int player)
+        {
+            (void)input_idx;
+            (void)player;
+        }
+
         virtual bool IsControllerConnected(uint16_t input_idx)
         {
             (void)input_idx;

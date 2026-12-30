@@ -360,5 +360,9 @@ Three things about it are easy to get wrong:
 - **The console may pick a slow connection interval.** sys-con was given 45 ms, and one report per
   interval, where a foreground application gets 15 ms. `SpeedKeeper` requests 15 ms from `btdrv`,
   measures the reports, and requests it again when the console goes back. At 15 ms a Pro Controller
-  sent about 250 reports a second, so a link only keeps the last one.
+  sent 250 to 340 reports a second, so a link only keeps the last one.
+- **The radio is shared with the console's own controllers.** `btm` slows the pads down to make room for
+  one that joins. `OtherControllers` watches their number: for 15 s after it changes, sys-con neither
+  searches nor asks for speed, and with any of them connected it asks for short connection events. That
+  this is what kept a second Joy-Con out is a hypothesis: the log lists the controllers to check it.
 - **Never send the pairing commands (`15/xx`).** They store the console's address in the pad's flash.
