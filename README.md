@@ -5,12 +5,12 @@ Joy-Con 2 and the Switch 2 Pro Controller over Bluetooth, without a cable or a d
 
 **[Download version 2.1](../../releases)** · [How to connect a controller](#switch-2-controllers-over-bluetooth)
 
-- **New in 2.1: up to four Switch 2 controllers at once,** and fixes for a freeze when starting another game, for the lights and for the original Joy-Cons. They have not been confirmed on a console yet.
+- **New in 2.1: up to four Switch 2 controllers at once.** It also fixes a freeze when starting another game, the lights that always showed player 1, and original Joy-Cons that did not both connect.
 - **Joy-Con 2:** a (L) and a (R) make one controller, and one alone is held sideways. Rumble and motion work.
 - **No noticeable input lag.** ProCon2-BT asks the console for a connection 3x faster than the one it gave by default (15 ms instead of 45 ms).
 - **It is sys-con, plus these controllers.** It does everything sys-con 2.1.3 does, and it takes its place on the SD card: use one or the other, not both.
 - **Tested on one console only:** firmware 23.0.1, Atmosphère 1.12.2, emuMMC, handheld mode.
-- **Not confirmed yet:** several controllers at once, docked mode, playing with the original Joy-Cons at the same time, USB.
+- **Not confirmed yet:** several Switch 2 controllers at once, docked mode, USB.
 - **Problems with this variant:** please open an issue here, not on the original project.
 
 # Sys-con
@@ -366,7 +366,8 @@ software keyboard is the place to check a keyboard; the console never draws a mo
 
 ## Switch 2 controllers over Bluetooth
 > Tried on one console only, on firmware 23.0.1: the Joy-Con 2 with their rumble and motion, and the Pro
-> Controller. USB and several controllers at once have not been confirmed yet.
+> Controller, also beside original Joy-Cons. USB and several Switch 2 controllers at once have not been
+> confirmed yet.
 
 Hold the SYNC button of a Switch 2 Pro Controller or a Joy-Con 2 until its lights scroll: sys-con finds it
 within 15 seconds and connects it. Buttons, sticks, motion and rumble are handled (motion and rumble need
