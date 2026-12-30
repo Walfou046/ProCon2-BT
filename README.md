@@ -3,13 +3,14 @@
 **An unofficial variant of [sys-con](https://github.com/o0Zz/sys-con) by o0Zz. It lets a Switch 1 running Atmosphère use the
 Joy-Con 2 and the Switch 2 Pro Controller over Bluetooth, without a cable or a dongle.**
 
-**[Download version 2.0](../../releases)** · [How to connect a controller](#switch-2-controllers-over-bluetooth)
+**[Download version 2.1](../../releases)** · [How to connect a controller](#switch-2-controllers-over-bluetooth)
 
-- **New in 2.0: the Joy-Con 2.** A (L) and a (R) make one controller, and one alone is held sideways. Rumble and motion work.
+- **New in 2.1: up to four Switch 2 controllers at once,** and a fix for a freeze when starting another game. Neither has been confirmed on a console yet.
+- **Joy-Con 2:** a (L) and a (R) make one controller, and one alone is held sideways. Rumble and motion work.
 - **No noticeable input lag.** ProCon2-BT asks the console for a connection 3x faster than the one it gave by default (15 ms instead of 45 ms).
 - **It is sys-con, plus these controllers.** It does everything sys-con 2.1.3 does, and it takes its place on the SD card: use one or the other, not both.
 - **Tested on one console only:** firmware 23.0.1, Atmosphère 1.12.2, emuMMC, handheld mode.
-- **Not confirmed yet:** docked mode, playing with the original Joy-Cons at the same time, USB.
+- **Not confirmed yet:** several controllers at once, docked mode, playing with the original Joy-Cons at the same time, USB.
 - **Problems with this variant:** please open an issue here, not on the original project.
 
 # Sys-con
@@ -365,7 +366,7 @@ software keyboard is the place to check a keyboard; the console never draws a mo
 
 ## Switch 2 controllers over Bluetooth
 > Tried on one console only, on firmware 23.0.1: the Joy-Con 2 with their rumble and motion, and the Pro
-> Controller. USB has not been confirmed yet.
+> Controller. USB and several controllers at once have not been confirmed yet.
 
 Hold the SYNC button of a Switch 2 Pro Controller or a Joy-Con 2 until its lights scroll: sys-con finds it
 within 15 seconds and connects it. Buttons, sticks, motion and rumble are handled (motion and rumble need
@@ -373,12 +374,22 @@ within 15 seconds and connects it. Buttons, sticks, motion and rumble are handle
 
 - SYNC has to be held for every connection. sys-con writes nothing to the pad, which keeps
   looking for its own Switch 2 the rest of the time.
-- One Pro Controller or one pair of Joy-Con 2 at a time, and Bluetooth must be enabled on the console
-  (not in airplane mode).
-- The headset jack and waking the console are not supported. GL, GR and C do nothing until they are
+- Bluetooth must be enabled on the console (not in airplane mode).
+- The headset jack and waking the console are not supported. GL, GR and C can be
   mapped in the `[switch2pro]` profile.
 - While no such pad is connected, sys-con searches for one about half of the time. Set
   `switch2pro_bluetooth=0` in `[global]` to turn that off.
+
+### Several controllers
+The console accepts four of these pads at once, and each Joy-Con 2 counts as one: four Pro Controllers, or
+two pairs of Joy-Con 2, or one pair and two Pro Controllers.
+
+- Hold SYNC on one controller at a time. The next one can take up to 30 seconds to be found.
+- sys-con looks for more controllers for 3 minutes after one comes or goes, then stops. Press C on a
+  connected one to start again (the Joy-Con 2 (L) has no C button).
+- The lights number the Switch 2 controllers only. The console may give them another player number when its
+  own controllers are connected too.
+- How many of the console's own controllers fit beside them is up to the console. The log counts both.
 
 ### Joy-Con 2
 Hold SYNC on each Joy-Con 2, one after the other.

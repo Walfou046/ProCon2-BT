@@ -280,6 +280,8 @@ flavour under test ([ams](../src/platform/ams/) or [libnx](../src/platform/libnx
 5. Repeat step 2 with a pair of Joy-Cons connected and in use.
 6. Hold SYNC on a Joy-Con 2 and play with it sideways, then hold SYNC on the other one. Check the
    buttons, sticks, motion and rumble of both, then take one out of range. Start again with the other.
+7. Connect several of these pads, then controllers of the console, and note how many fit.
+8. With a pad connected and rumbling, close the game and start another one, ten times in a row.
 
 **Expected result:**
 - The log shows `Bluetooth: Switch 2 Pro Controller found`, then `Created the device for input: 0`, and
@@ -287,6 +289,10 @@ flavour under test ([ams](../src/platform/ams/) or [libnx](../src/platform/libnx
   Controller. The last `Bluetooth: one report every N ms` line says 15 ms or less.
 - The two Joy-Con 2 become one controller, and the one that remains is held sideways again.
 - The console sleeps and wakes normally, and the other controllers are not disturbed.
+- Each controller only moves its own player. `Bluetooth: N Switch 2 pads and M other controllers
+  connected` follows each change.
+- The rumble stops with the game, the console never freezes, and the log never shows
+  `the input thread has been stuck`.
 
 **If this test fails, investigate:**
 [bluetooth_module.cpp](../src/app/bluetooth_module.cpp) and

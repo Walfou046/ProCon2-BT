@@ -30,7 +30,12 @@ namespace controllerlib
         constexpr uint8_t Features = 0x27;
 
         constexpr Switch2ProCommand FirstCommand{"07/01 (unknown)", 0x07, 0x01, 0, {}};
-        constexpr Switch2ProCommand PlayerLed{"09/07 (player 1 LED)", 0x09, 0x07, 8, {0x01}};
+        // SDL's patterns.
+        constexpr uint8_t PlayerLights[] = {0x01, 0x03, 0x07, 0x0F, 0x09, 0x05, 0x0D, 0x06};
+        constexpr Switch2ProCommand MakePlayerLed(int player)
+        {
+            return {"09/07 (player LED)", 0x09, 0x07, 8, {PlayerLights[(player - 1) % std::size(PlayerLights)]}};
+        }
         constexpr Switch2ProCommand FeatureMask{"0C/02 (feature mask)", 0x0C, 0x02, 4, {Features}};
         constexpr Switch2ProCommand EnableFeatures{"0C/04 (enable features)", 0x0C, 0x04, 4, {Features}};
         constexpr Switch2ProCommand RumbleSetup{"0A/08 (rumble data)", 0x0A, 0x08, 20, {0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x35, 0x00, 0x46}};
@@ -53,11 +58,10 @@ namespace controllerlib
             {"01/01 (enable rumble)", 0x01, 0x01, 0, {}},
             {"03/0A (select report)", 0x03, 0x0A, 4, {Switch2ProController::ReportIdCommon}},
             {"03/0D (start reports)", 0x03, 0x0D, 8, {0x01, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}},
-            PlayerLed,
+            MakePlayerLed(1),
         };
 
         // Over Bluetooth, subscribing to a report selects and starts it.
-        constexpr Switch2ProCommand BluetoothGreeting[] = {FirstCommand, PlayerLed, FeatureMask};
         constexpr Switch2ProCommand BluetoothStart[] = {RumbleSetup, EnableFeatures};
 
         constexpr size_t StickCalibrationSize = 9;
@@ -235,9 +239,10 @@ namespace controllerlib
         }
     } // namespace
 
-    Switch2ProController::Switch2ProController(std::unique_ptr<IUSBDevice> &&device, const ControllerConfig &config, std::unique_ptr<ILogger> &&logger, Transport transport, const std::vector<Model> &models)
+    Switch2ProController::Switch2ProController(std::unique_ptr<IUSBDevice> &&device, const ControllerConfig &config, std::unique_ptr<ILogger> &&logger, Transport transport, const std::vector<Model> &models, int player)
         : BaseController(std::move(device), config, std::move(logger)),
-          m_transport(transport)
+          m_transport(transport),
+          m_player(player)
     {
         for (Model model : models)
             m_pads.emplace_back().model = model;
@@ -261,6 +266,12 @@ namespace controllerlib
 
         const auto host = found + HostAddressOffset;
         return std::all_of(host, host + HostAddressSize, [](uint8_t byte) { return byte == 0; });
+    }
+
+    bool Switch2ProController::IsCPressed(std::span<const uint8_t> report)
+    {
+        const auto bit = std::ranges::find(CommonButtons, PinC, &ButtonBit::pin);
+        return report.size() > bit->offset && (report[bit->offset] & bit->mask) != 0;
     }
 
     Status Switch2ProController::OpenInterfaces()
@@ -382,7 +393,8 @@ namespace controllerlib
         const bool bluetooth = m_transport == Transport::Bluetooth;
         Status result = Status::Success;
 
-        if (bluetooth && (result = SendCommands(pad, BluetoothGreeting)) != Status::Success)
+        const Switch2ProCommand bluetoothGreeting[] = {FirstCommand, MakePlayerLed(m_player), FeatureMask};
+        if (bluetooth && (result = SendCommands(pad, bluetoothGreeting)) != Status::Success)
             return result;
         if ((result = ReadStickCalibration(pad)) != Status::Success)
             return result;

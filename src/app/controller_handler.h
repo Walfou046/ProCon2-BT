@@ -7,15 +7,15 @@ namespace syscon::controllers
 {
     bool IsAtControllerLimit();
 
-    // removable=false keeps RemoveAllNonPlugged() away from the handler, for a controller that
-    // did not come from USB and so has no usbHs interface to be found among the plugged ones.
-    // See SwitchDeviceHandler::SetRemovable.
-    Result Insert(std::unique_ptr<controllerlib::IController> &&controllerPtr, bool removable = true);
+    Result Insert(std::unique_ptr<controllerlib::IController> &&controllerPtr);
     Result InsertKeyboard(std::unique_ptr<controllerlib::IUSBDevice> &&device);
     Result InsertMouse(std::unique_ptr<controllerlib::IUSBDevice> &&device);
     void RemoveAllNonPlugged(const std::vector<s32> &interfaceIDsPlugged);
-    // The counterpart for a controller inserted with removable=false.
-    void RemoveNonUsb(uint16_t vendor, uint16_t product);
+
+    // For a controller that did not come from USB, which RemoveAllNonPlugged() leaves alone. An id
+    // is never used twice: removing a controller that Clear() already released does nothing.
+    Result InsertNonUsb(std::unique_ptr<controllerlib::IController> &&controllerPtr, u32 *id);
+    void RemoveNonUsb(u32 id);
 
     void SetPollingParameters(int32_t _polling_timeout_ms, s8 _thread_priority);
 

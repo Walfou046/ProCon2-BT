@@ -8,6 +8,8 @@
 #include "SwitchKeyboardMouseHandler.h"
 
 #include "SwitchUSBInterface.h"
+#include <algorithm>
+#include <atomic>
 #include <mutex>
 
 #include "logger.h"
@@ -40,6 +42,13 @@ namespace syscon::controllers
             controllerHandlers.push_back(std::move(handler));
             return 0;
         }
+
+        std::unique_ptr<SwitchVirtualGamepadHandler> MakeGamepadHandler(std::unique_ptr<IController> &&controllerPtr)
+        {
+            if (virtual_pad_mode == config::VirtualPadMode::MITM)
+                return std::make_unique<SwitchMITMHandler>(std::move(controllerPtr), polling_timeout_ms, polling_thread_priority);
+            return std::make_unique<SwitchHDLHandler>(std::move(controllerPtr), polling_timeout_ms, polling_thread_priority);
+        }
     } // namespace
 
     bool IsAtControllerLimit()
@@ -48,17 +57,19 @@ namespace syscon::controllers
         return controllerHandlers.size() >= MaxControllerHandlersSize;
     }
 
-    Result Insert(std::unique_ptr<IController> &&controllerPtr, bool removable)
+    Result Insert(std::unique_ptr<IController> &&controllerPtr)
     {
-        std::unique_ptr<SwitchVirtualGamepadHandler> switchHandler;
-        if (virtual_pad_mode == config::VirtualPadMode::MITM)
-            switchHandler = std::make_unique<SwitchMITMHandler>(std::move(controllerPtr), polling_timeout_ms, polling_thread_priority);
-        else
-            switchHandler = std::make_unique<SwitchHDLHandler>(std::move(controllerPtr), polling_timeout_ms, polling_thread_priority);
+        return Add(MakeGamepadHandler(std::move(controllerPtr)));
+    }
 
-        switchHandler->SetRemovable(removable);
+    Result InsertNonUsb(std::unique_ptr<IController> &&controllerPtr, u32 *id)
+    {
+        static std::atomic<u32> last_id{0};
 
-        return Add(std::move(switchHandler));
+        *id = ++last_id;
+        std::unique_ptr<SwitchVirtualGamepadHandler> handler = MakeGamepadHandler(std::move(controllerPtr));
+        handler->SetNonUsbId(*id);
+        return Add(std::move(handler));
     }
 
     Result InsertKeyboard(std::unique_ptr<IUSBDevice> &&device)
@@ -85,7 +96,7 @@ namespace syscon::controllers
 
             for (auto it = controllerHandlers.begin(); it != controllerHandlers.end();)
             {
-                if (!(*it)->IsRemovable())
+                if ((*it)->GetNonUsbId() != 0)
                 {
                     ++it;
                     continue;
@@ -121,27 +132,22 @@ namespace syscon::controllers
         }
     }
 
-    void RemoveNonUsb(uint16_t vendor, uint16_t product)
+    void RemoveNonUsb(u32 id)
     {
         // Destroyed outside controllerMutex, see RemoveAllNonPlugged.
-        std::vector<std::unique_ptr<SwitchDeviceHandler>> removedHandlers;
+        std::unique_ptr<SwitchDeviceHandler> removedHandler;
 
         {
             std::lock_guard<std::mutex> scoped_lock(controllerMutex);
 
-            for (auto it = controllerHandlers.begin(); it != controllerHandlers.end();)
-            {
-                if ((*it)->IsRemovable() || (*it)->GetDevice()->GetVendor() != vendor || (*it)->GetDevice()->GetProduct() != product)
-                {
-                    ++it;
-                    continue;
-                }
+            const auto it = std::ranges::find(controllerHandlers, id, &SwitchDeviceHandler::GetNonUsbId);
+            if (it == controllerHandlers.end())
+                return;
 
-                syscon::logger::LogInfo("Controller[%04x-%04x] disconnected !", vendor, product);
+            syscon::logger::LogInfo("Controller[%04x-%04x] disconnected !", (*it)->GetDevice()->GetVendor(), (*it)->GetDevice()->GetProduct());
 
-                removedHandlers.push_back(std::move(*it));
-                it = controllerHandlers.erase(it);
-            }
+            removedHandler = std::move(*it);
+            controllerHandlers.erase(it);
         }
     }
 

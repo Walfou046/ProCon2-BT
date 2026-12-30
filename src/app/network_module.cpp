@@ -41,10 +41,8 @@ namespace syscon::networkpad
             auto controller = std::make_unique<NetworkController>(std::move(device), config,
                                                                std::make_unique<syscon::logger::Logger>());
 
-            // removable=false: RemoveAllNonPlugged() looks for usbHs interface IDs, and this pad
-            // has none - it would otherwise be destroyed the next time a real device is plugged
-            // or unplugged. See SwitchVirtualGamepadHandler::SetRemovable.
-            const Result rc = ::syscon::controllers::Insert(std::move(controller), false);
+            u32 id;
+            const Result rc = ::syscon::controllers::InsertNonUsb(std::move(controller), &id);
             if (R_FAILED(rc))
             {
                 syscon::logger::LogError("NetworkPad: failed to create the network controller (0x%08X)", rc);

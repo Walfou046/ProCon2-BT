@@ -883,6 +883,37 @@ TEST(Controller, test_switch2pro_joycons_start_sequence)
     }
 }
 
+TEST(Controller, test_switch2pro_lights_show_the_player)
+{
+    const std::vector<std::pair<int, uint8_t>> expected{{1, 0x01}, {2, 0x03}, {3, 0x07}, {4, 0x0F}};
+
+    for (const auto &[player, lights] : expected)
+    {
+        LogRecord log;
+        auto device = std::make_unique<FakeJoyCons>(2);
+        std::deque<FakeJoyCon> &joyCons = device->joyCons;
+        Switch2ProController controller(std::move(device), ControllerConfig{}, std::make_unique<RecordingLogger>(log), Switch2ProController::Transport::Bluetooth, {Model::JoyConLeft, Model::JoyConRight}, player);
+        ASSERT_EQ(controller.Initialize(), Status::Success);
+
+        const Bytes command{0x09, 0x91, 0x01, 0x07, 0x00, 0x08, 0x00, 0x00, lights, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+        for (FakeJoyCon &joyCon : joyCons)
+            EXPECT_EQ(joyCon.Endpoint(0x02).writes[1], command);
+    }
+}
+
+TEST(Controller, test_switch2pro_c_button_in_a_raw_report)
+{
+    Bytes report = Report(Switch2ProController::ReportIdCommon);
+    EXPECT_FALSE(Switch2ProController::IsCPressed(report));
+
+    report[6] = 0xBF;
+    EXPECT_FALSE(Switch2ProController::IsCPressed(report));
+
+    report[6] = 0x40;
+    EXPECT_TRUE(Switch2ProController::IsCPressed(report));
+    EXPECT_FALSE(Switch2ProController::IsCPressed(std::span(report).first(6)));
+}
+
 TEST(Controller, test_switch2pro_joycons_need_both_their_interfaces)
 {
     LogRecord log;

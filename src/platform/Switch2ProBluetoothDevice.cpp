@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <utility>
 
 using namespace controllerlib;
 
@@ -41,7 +42,8 @@ namespace syscon
         constexpr u32 GattOperationEvent = 8;
         constexpr u8 NotificationFlag = BIT(2);
 
-        constexpr u64 SubscribeTimeoutUs = 2000 * 1000;
+        constexpr u64 SubscribeTimeoutNs = 2000ULL * 1000 * 1000;
+        constexpr u64 FailedReadPauseNs = 100ULL * 1000 * 1000;
 
         const BtdrvGattId &GetRumbleCharacteristic(Switch2ProController::Model model)
         {
@@ -161,40 +163,30 @@ namespace syscon
     {
     }
 
-    bool Switch2ProBluetoothEvents::HasReport()
+    // btGetLeEventInfo hands over the pending event and lets the next one in, so it is called exactly once per signal.
+    void Switch2ProBluetoothEvents::Dispatch(u64 timeout_ns)
     {
-        std::lock_guard lock(m_linksMutex);
-        return std::any_of(m_links.begin(), m_links.end(), [](const Switch2ProBluetoothLink *link) { return link->m_report.size != 0; });
-    }
+        Result rc = eventWait(m_bleEvent, timeout_ns);
+        if (rc == KERNELRESULT(TimedOut))
+            return;
 
-    /*
-        btGetLeEventInfo hands over the pending event and lets the next one in, so it is called
-        exactly once per signal. Everything that is queued is taken at once: a pair sends about 500
-        reports a second, and taking one per input would let the console act on old ones.
-    */
-    void Switch2ProBluetoothEvents::Wait(u64 timeout_us)
-    {
-        while (R_SUCCEEDED(eventWait(m_bleEvent, timeout_us * 1000)))
+        BtdrvBleEventType type{};
+        if (R_SUCCEEDED(rc))
+            rc = btGetLeEventInfo(&m_event, sizeof(m_event), &type);
+        if (rc != m_lastResult && R_FAILED(rc))
+            syscon::logger::LogError("Switch2ProBluetooth: reading an event failed (0x%08X)", rc);
+        m_lastResult = rc;
+        if (R_FAILED(rc))
+            return svcSleepThread(FailedReadPauseNs);
+
+        if (static_cast<u32>(type) != GattOperationEvent)
+            return;
+
+        std::lock_guard lock(m_mutex);
+        for (Switch2ProBluetoothLink *link : m_links)
         {
-            timeout_us = 0;
-
-            BtdrvBleEventType type{};
-            const Result rc = btGetLeEventInfo(&m_event, sizeof(m_event), &type);
-            if (R_FAILED(rc))
-            {
-                syscon::logger::LogError("Switch2ProBluetooth: reading an event failed (0x%08X)", rc);
-                return;
-            }
-
-            if (static_cast<u32>(type) != GattOperationEvent)
-                continue;
-
-            std::lock_guard lock(m_linksMutex);
-            for (Switch2ProBluetoothLink *link : m_links)
-            {
-                if (m_event.unk_x4 == link->m_connection)
-                    link->OnEvent(m_event);
-            }
+            if (m_event.unk_x4 == link->m_connection)
+                link->OnEvent(m_event);
         }
     }
 
@@ -205,21 +197,54 @@ namespace syscon
           m_service{.instance_id = static_cast<u8>(service.instance_id), .pad = {}, .uuid = service.uuid},
           m_isPrimary(service.primary_service != 0)
     {
-        std::lock_guard lock(m_events.m_linksMutex);
+        std::lock_guard lock(m_events.m_mutex);
+        m_group->links = {this};
         m_events.m_links.push_back(this);
     }
 
     Switch2ProBluetoothLink::~Switch2ProBluetoothLink()
     {
-        std::lock_guard lock(m_events.m_linksMutex);
+        std::lock_guard lock(m_events.m_mutex);
+        std::erase(m_group->links, this);
         std::erase(m_events.m_links, this);
+    }
+
+    void Switch2ProBluetoothLink::Group(const std::vector<std::shared_ptr<Switch2ProBluetoothLink>> &links)
+    {
+        const auto group = std::make_shared<Switch2ProBluetoothGroup>();
+        std::lock_guard lock(links.front()->m_events.m_mutex);
+        for (const auto &link : links)
+        {
+            std::erase(link->m_group->links, link.get());
+            link->m_group = group;
+            group->links.push_back(link.get());
+        }
     }
 
     void Switch2ProBluetoothLink::Open()
     {
+        std::lock_guard lock(m_events.m_mutex);
         m_reply.size = 0;
         m_report.size = 0;
         m_open = true;
+    }
+
+    void Switch2ProBluetoothLink::Close()
+    {
+        std::lock_guard lock(m_events.m_mutex);
+        m_open = false;
+        m_report.size = 0;
+        ueventSignal(&m_group->arrival);
+    }
+
+    // False once the deadline has passed.
+    bool Switch2ProBluetoothLink::WaitForArrival(u64 deadline_tick) const
+    {
+        const u64 now = armGetSystemTick();
+        if (now >= deadline_tick)
+            return false;
+        waitSingle(waiterForUEvent(&m_group->arrival), armTicksToNs(deadline_tick - now));
+        return true;
     }
 
     bool Switch2ProBluetoothLink::SubscribeReplies()
@@ -230,9 +255,9 @@ namespace syscon
         if (!Subscribe("replies", ReplyCharacteristic))
             return false;
 
-        const u64 deadline = armGetSystemTick() + armNsToTicks(SubscribeTimeoutUs * 1000);
-        while (!m_subscribedToReplies && armGetSystemTick() < deadline)
-            m_events.Wait(20 * 1000);
+        const u64 deadline = armGetSystemTick() + armNsToTicks(SubscribeTimeoutNs);
+        while (!m_subscribedToReplies && WaitForArrival(deadline))
+            ;
 
         if (!m_subscribedToReplies)
             syscon::logger::LogError("Switch2ProBluetooth: the pad did not confirm the subscription to its replies");
@@ -259,7 +284,10 @@ namespace syscon
 
     Status Switch2ProBluetoothLink::WriteCommand(const u8 *data, size_t size)
     {
-        m_reply.size = 0;
+        {
+            std::lock_guard lock(m_events.m_mutex);
+            m_reply.size = 0;
+        }
         return Write(CommandCharacteristic, data, size);
     }
 
@@ -295,23 +323,31 @@ namespace syscon
     {
         const u64 deadline = armGetSystemTick() + armNsToTicks(timeout_us * 1000);
 
-        while (message.size == 0)
+        do
         {
+            std::lock_guard lock(m_events.m_mutex);
             if (!m_open)
                 return Status::ReadFailed;
 
-            const u64 now = armGetSystemTick();
-            const u64 remaining_us = now < deadline ? armTicksToNs(deadline - now) / 1000 : 0;
-            m_events.Wait(remaining_us);
+            if (message.size != 0)
+            {
+                *size = std::min(*size, message.size);
+                std::memcpy(buffer, message.data, *size);
+                message.size = 0;
+                return Status::Success;
+            }
 
-            if (message.size == 0 && (remaining_us == 0 || (&message == &m_report && m_events.HasReport())))
+            if (&message == &m_report && std::ranges::any_of(m_group->links, [](const Switch2ProBluetoothLink *link) { return link->m_report.size != 0; }))
                 return Status::Timeout;
-        }
+        } while (WaitForArrival(deadline));
 
-        *size = std::min(*size, message.size);
-        std::memcpy(buffer, message.data, *size);
-        message.size = 0;
-        return Status::Success;
+        return Status::Timeout;
+    }
+
+    u64 Switch2ProBluetoothLink::GetUnreadMs() const
+    {
+        std::lock_guard lock(m_events.m_mutex);
+        return m_report.size == 0 ? 0 : armTicksToNs(armGetSystemTick() - m_unreadSince) / 1000000;
     }
 
     void Switch2ProBluetoothLink::OnEvent(const BtdrvLeEventInfo &event)
@@ -321,12 +357,20 @@ namespace syscon
 
         if (!(event.unk_x8 & NotificationFlag))
         {
-            if (status != 0)
+            const bool changed = status != std::exchange(m_lastEventStatus, status);
+            if (status != 0 && changed)
                 syscon::logger::LogError("Switch2ProBluetooth: the pad %04x refused an operation (status %u, flags 0x%02X)", static_cast<unsigned>(m_model), status, event.unk_x8);
-            else if (characteristic == ReplyCharacteristic.uuid)
+            else if (status == 0 && characteristic == ReplyCharacteristic.uuid)
+            {
                 m_subscribedToReplies = true;
+                ueventSignal(&m_group->arrival);
+            }
             return;
         }
+
+        // A pad whose controller was released has to look silent, or it would stay connected for nothing.
+        if (!m_open)
+            return;
 
         const size_t size = std::min<size_t>(event.size, sizeof(event.data));
         if (characteristic == ReportCharacteristic.uuid)
@@ -338,15 +382,21 @@ namespace syscon
             m_reply.size = std::min(size, sizeof(m_reply.data));
             std::memcpy(m_reply.data, event.data, m_reply.size);
         }
+        ueventSignal(&m_group->arrival);
     }
 
     // The characteristic stands for the report id, which is not sent.
     void Switch2ProBluetoothLink::OnReport(const u8 *data, size_t size)
     {
+        if (m_report.size == 0)
+            m_unreadSince = armGetSystemTick();
+
         const size_t copied = std::min(size, sizeof(m_report.data) - 1);
         m_report.data[0] = Switch2ProController::ReportIdCommon;
         std::memcpy(m_report.data + 1, data, copied);
         m_report.size = copied + 1;
+        if (Switch2ProController::IsCPressed({m_report.data, m_report.size}))
+            m_cPressed = true;
 
         u32 pad_clock_ms = 0;
         std::memcpy(&pad_clock_ms, data, std::min(size, sizeof(pad_clock_ms)));
@@ -362,6 +412,7 @@ namespace syscon
     Switch2ProBluetoothDevice::Switch2ProBluetoothDevice(std::vector<std::shared_ptr<Switch2ProBluetoothLink>> links)
         : m_links(std::move(links))
     {
+        Switch2ProBluetoothLink::Group(m_links);
         m_vendorID = Switch2ProController::VendorId;
         m_productID = static_cast<u16>(m_links.front()->GetModel());
         for (const auto &link : m_links)

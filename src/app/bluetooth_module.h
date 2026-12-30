@@ -9,8 +9,8 @@
     controllers::Insert(). Nothing is written to a pad, so it does not remember the console: SYNC has
     to be held for every connection.
 
-    One controller at a time: a Pro Controller, a Joy-Con 2 held sideways, or a (L) and a (R) as one
-    pad. The controller is replaced when the other Joy-Con 2 comes or goes.
+    Up to four pads, the most the console accepts. A controller is a Pro Controller, a Joy-Con 2 held
+    sideways, or a (L) and a (R) as one pad, and it is replaced when the other Joy-Con 2 comes or goes.
 */
 namespace syscon::bluetooth
 {

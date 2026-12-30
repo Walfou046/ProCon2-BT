@@ -146,6 +146,8 @@ public:
     HidVibrationValue GetVibration(uint8_t player_idx, uint8_t device_idx) const;
     controllerlib::RumbleValue GetRumble(uint8_t player_idx) const;
     void ClearVibration(uint8_t player_idx);
+    // A program that goes away leaves its last vibration running.
+    void ClearAllVibrations();
 
     std::shared_ptr<HidSharedMemoryEntry> CreateIfNotExists(::Service *hid_service, u64 aruid, u64 processId, u64 programId);
 

@@ -341,6 +341,8 @@ their rumble characteristic.
 
 - `src/app/bluetooth_module.cpp` owns one thread that scans, connects, and watches the connection.
   It uses `btm`, which unlike `btm:u` takes no AppletResourceUserId, and `bt` for the GATT traffic.
+  It keeps up to four pads, grouped into controllers, and `controllers::InsertNonUsb` gives each
+  controller an id to remove it by, since two of them can share a product id.
 - `src/platform/Switch2ProBluetoothDevice.cpp` presents the GATT characteristics as the four USB
   endpoints `Switch2ProController` opens, so the driver is the same one as over USB. It only differs
   by its `Transport`: start sequence, flash read command and rumble packet.
@@ -350,12 +352,13 @@ their rumble characteristic.
 
 Three things about it are easy to get wrong:
 
-- **One `btGetLeEventInfo` per event signal, from one thread at a time.** The module's thread reads
-  until `controllers::Insert` returns, the handler's polling thread afterwards. That is why the
-  subscription to the reports, which has to come last, only writes and never waits for its answer.
-  `Switch2ProBluetoothEvents` hands each event to the link of its connection.
+- **One `btGetLeEventInfo` per event signal, from a thread that does nothing else.** The console has
+  one queue for every connection, and waits for it to be read. Up to 2.0 the polling threads read it,
+  between two calls to `hid`: if `hid` ever waits for the Bluetooth driver, nothing moves again. The
+  events thread only hands each event to its `Switch2ProBluetoothLink`, and signals the thread that
+  reads that link. It must never call `hid`, nor wait for a thread that does.
 - **The console may pick a slow connection interval.** sys-con was given 45 ms, and one report per
   interval, where a foreground application gets 15 ms. `SpeedKeeper` requests 15 ms from `btdrv`,
   measures the reports, and requests it again when the console goes back. At 15 ms a Pro Controller
-  sent about 250 reports a second, so the queue has to be emptied at every read.
+  sent about 250 reports a second, so a link only keeps the last one.
 - **Never send the pairing commands (`15/xx`).** They store the console's address in the pad's flash.

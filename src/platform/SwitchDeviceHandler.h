@@ -6,7 +6,7 @@
 // or a keyboard or mouse (SwitchKeyboardMouseHandler).
 class SwitchDeviceHandler
 {
-    bool m_removable = true;
+    u32 m_nonUsbId = 0;
 
 public:
     virtual ~SwitchDeviceHandler() = default;
@@ -15,7 +15,7 @@ public:
     virtual controllerlib::IUSBDevice *GetDevice() = 0;
 
     // A device that did not come from USB has no usbHs interface to be found among the plugged
-    // ones, so RemoveAllNonPlugged() must leave it alone.
-    inline void SetRemovable(bool removable) { m_removable = removable; }
-    inline bool IsRemovable() const { return m_removable; }
+    // ones, so RemoveAllNonPlugged() must leave it alone. 0 for a USB device.
+    inline void SetNonUsbId(u32 id) { m_nonUsbId = id; }
+    inline u32 GetNonUsbId() const { return m_nonUsbId; }
 };

@@ -319,6 +319,7 @@ namespace syscon::hid::mitm
             Session &s = m_sessions[idx - 2];
             if (s.kind == SessionKind::Hid)
             {
+                HidSharedMemoryManager::GetHidSharedMemoryManager().ClearAllVibrations();
                 AbandonDomainObjects(s);
                 if (serviceIsActive(&s.forward))
                     serviceClose(&s.forward);

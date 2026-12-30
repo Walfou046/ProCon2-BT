@@ -7,6 +7,7 @@
 #include "drivers/Switch2ProController.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstring>
 #include <memory>
@@ -22,6 +23,9 @@ namespace syscon::bluetooth
     {
         using Model = Switch2ProController::Model;
 
+        // The most Bluetooth LE connections btm accepts.
+        constexpr size_t MaxPads = 4;
+
         constexpr u64 PollIntervalMs = 100;
 
         /*
@@ -31,6 +35,8 @@ namespace syscon::bluetooth
         constexpr u64 ScanMs = 1500;
         constexpr u64 ScanSettleMs = 200;
         constexpr u64 ScanPauseMs = 5000;
+        // How long a controller in play shares the radio with the search for another one.
+        constexpr u64 SearchMs = 3 * 60 * 1000;
 
         constexpr u64 ConnectTimeoutMs = 15000;
         constexpr u64 ConnectSettleMs = 1000;
@@ -41,6 +47,8 @@ namespace syscon::bluetooth
 
         // The pad never stops sending reports, even at rest.
         constexpr u64 SilenceTimeoutMs = 3000;
+        // Creating the virtual pad may keep the input thread busy for a second.
+        constexpr u64 UnreadReportMs = 3000;
         constexpr u64 StatisticsPeriodMs = 60000;
 
         /*
@@ -61,6 +69,12 @@ namespace syscon::bluetooth
 
         alignas(0x1000) u8 g_thread_stack[0x4000];
         Thread g_thread{};
+        // Ahead of the input threads (41): the console waits for its events to be taken.
+        constexpr int EventsThreadPriority = 40;
+        constexpr u64 EventsTimeoutNs = 100ULL * 1000 * 1000;
+        alignas(0x1000) u8 g_events_thread_stack[0x2000];
+        Thread g_events_thread{};
+        std::atomic<bool> g_dispatching{false};
         std::atomic<bool> g_running{false};
         std::atomic<bool> g_awake{true};
         Event g_ble_event{};
@@ -109,7 +123,7 @@ namespace syscon::bluetooth
         template <typename Match>
         bool FindConnection(u32 *connection, Match &&match)
         {
-            BtdrvBleConnectionInfo connections[4];
+            BtdrvBleConnectionInfo connections[MaxPads];
             u8 count = 0;
             if (!Check("listing the connections", btmBleGetConnectionState(connections, std::size(connections), &count)))
                 return false;
@@ -243,6 +257,12 @@ namespace syscon::bluetooth
                     return false;
                 }
 
+                if (!m_unread_logged && m_link.GetUnreadMs() >= UnreadReportMs)
+                {
+                    m_unread_logged = true;
+                    syscon::logger::LogWarning("Bluetooth: %s: its reports arrive, but the input thread has been stuck for %d s", GetName(m_model), static_cast<int>(UnreadReportMs / 1000));
+                }
+
                 if (now - m_last_change >= SilenceTimeoutMs)
                 {
                     syscon::logger::LogError("Bluetooth: %s: no report for %d s (%d received), dropping it", GetName(m_model), static_cast<int>(SilenceTimeoutMs / 1000), static_cast<int>(count - m_first_count));
@@ -263,6 +283,7 @@ namespace syscon::bluetooth
             u32 m_last_count;
             s32 m_worst_delay_ms{0};
             bool m_statistics_logged{false};
+            bool m_unread_logged{false};
         };
 
         struct Pad
@@ -276,20 +297,50 @@ namespace syscon::bluetooth
             bool lost{false};
         };
 
-        // The connected pads, which make one controller. A Joy-Con 2 (L) comes before its (R).
-        std::vector<Pad> g_pads;
+        // A Pro Controller, a Joy-Con 2 alone, or a (L) followed by a (R).
+        struct Controller
+        {
+            // What the lights of its pads show.
+            int player;
+            std::vector<Pad> pads{};
+            // Empty while the controller is not in play.
+            std::optional<u32> id{};
+
+            bool HasLostPad() const { return std::ranges::any_of(pads, &Pad::lost); }
+            bool IsHalf(Model model) const { return pads.size() == 1 && pads[0].model == model; }
+        };
+
+        std::vector<Controller> g_controllers;
         std::optional<BtmBleDataPath> g_data_path;
+        u64 g_search_end = 0;
+
+        int FindFreePlayer()
+        {
+            int player = 1;
+            while (std::ranges::find(g_controllers, player, &Controller::player) != g_controllers.end())
+                player++;
+            return player;
+        }
+
+        size_t CountPads()
+        {
+            size_t count = 0;
+            for (const Controller &controller : g_controllers)
+                count += controller.pads.size();
+            return count;
+        }
 
         bool CheckPads()
         {
-            bool alive = true;
-            for (Pad &pad : g_pads)
+            for (Controller &controller : g_controllers)
             {
-                if (pad.monitor && !pad.lost)
-                    pad.lost = !pad.monitor->Update();
-                alive = alive && !pad.lost;
+                for (Pad &pad : controller.pads)
+                {
+                    if (pad.monitor && !pad.lost)
+                        pad.lost = !pad.monitor->Update();
+                }
             }
-            return alive;
+            return std::ranges::none_of(g_controllers, &Controller::HasLostPad);
         }
 
         // Gives up early when a pad in play is lost, the console goes to sleep or sys-con exits.
@@ -351,20 +402,73 @@ namespace syscon::bluetooth
             btmExit();
         }
 
-        // A pad plays alone, except for a Joy-Con 2, which goes with the other side.
-        std::span<const Model> GetWantedModels()
+        // The Joy-Con 2 that a new one of this model would complete.
+        Controller *FindOtherHalf(Model model)
         {
-            static constexpr Model Any[] = {Model::Pro, Model::JoyConLeft, Model::JoyConRight};
-            static constexpr Model Left[] = {Model::JoyConLeft};
-            static constexpr Model Right[] = {Model::JoyConRight};
+            if (model == Model::Pro)
+                return nullptr;
 
-            if (g_pads.empty())
-                return controllers::IsAtControllerLimit() ? std::span<const Model>() : Any;
-            if (g_pads.size() == 1 && g_pads[0].model == Model::JoyConLeft)
-                return Right;
-            if (g_pads.size() == 1 && g_pads[0].model == Model::JoyConRight)
-                return Left;
-            return {};
+            const Model other = model == Model::JoyConLeft ? Model::JoyConRight : Model::JoyConLeft;
+            const auto found = std::ranges::find_if(g_controllers, [other](const Controller &controller) { return controller.IsHalf(other); });
+            return found == g_controllers.end() ? nullptr : &*found;
+        }
+
+        void ExtendSearch()
+        {
+            g_search_end = NowMs() + SearchMs;
+        }
+
+        // Every pad but the Joy-Con 2 (L) has a C button, which does nothing else unless it is mapped.
+        bool IsSearchOpen()
+        {
+            static bool open = false;
+
+            bool requested = false;
+            for (Controller &controller : g_controllers)
+            {
+                for (Pad &pad : controller.pads)
+                    requested = pad.link->TakeCPressed() || requested;
+            }
+            if (requested)
+                ExtendSearch();
+
+            const bool was_open = open;
+            open = NowMs() < g_search_end;
+            if (open != was_open)
+                syscon::logger::LogInfo("Bluetooth: %s", open ? "looking for more controllers" : "no longer looking for more controllers, press C to start again");
+            return open;
+        }
+
+        /*
+            What the next search looks for: everything while nothing is connected, then one model at a
+            time, to leave the radio to the pads in play. A Joy-Con 2 alone never stops waiting for its
+            other half, which gets every other search.
+        */
+        std::vector<Model> GetWantedModels()
+        {
+            static constexpr std::array AllModels = {Model::Pro, Model::JoyConLeft, Model::JoyConRight};
+            static size_t turn = 0;
+            static bool missing_half_searched = false;
+
+            const bool has_room = !controllers::IsAtControllerLimit();
+            if (g_controllers.empty())
+                return has_room ? std::vector<Model>(AllModels.begin(), AllModels.end()) : std::vector<Model>();
+
+            const bool wants_more = IsSearchOpen() && has_room;
+            if (CountPads() == MaxPads)
+                return {};
+
+            const auto missing = std::ranges::find_if(AllModels, &FindOtherHalf);
+            missing_half_searched = missing != AllModels.end() && (!wants_more || !missing_half_searched);
+            if (missing_half_searched)
+                return {*missing};
+            if (!wants_more)
+                return {};
+
+            do
+                turn = (turn + 1) % AllModels.size();
+            while (missing != AllModels.end() && AllModels[turn] == *missing);
+            return {AllModels[turn]};
         }
 
         bool Scan(Model model, BtdrvAddress *address)
@@ -486,14 +590,19 @@ namespace syscon::bluetooth
             g_data_path.reset();
         }
 
-        void LoseAllPads()
+        void LosePads(Controller &controller)
         {
-            for (Pad &pad : g_pads)
+            for (Pad &pad : controller.pads)
                 pad.lost = true;
         }
 
+        void LoseAllPads()
+        {
+            std::ranges::for_each(g_controllers, &LosePads);
+        }
+
         // A pad that does not start is marked as lost.
-        void StartController()
+        void StartController(Controller &controller)
         {
             // The Joy-Con 2 go by the Pro Controller's section too.
             ControllerConfig config;
@@ -501,12 +610,12 @@ namespace syscon::bluetooth
                 config.driver != "switch2pro")
             {
                 syscon::logger::LogError("Bluetooth: config.ini has no [switch2pro] profile - pad ignored");
-                return LoseAllPads();
+                return LosePads(controller);
             }
 
             std::vector<Model> models;
             std::vector<std::shared_ptr<Switch2ProBluetoothLink>> links;
-            for (Pad &pad : g_pads)
+            for (Pad &pad : controller.pads)
             {
                 if (!pad.link)
                     pad.link = std::make_shared<Switch2ProBluetoothLink>(pad.model, pad.connection, g_ble_events, pad.service);
@@ -519,20 +628,22 @@ namespace syscon::bluetooth
                 links.push_back(pad.link);
             }
 
-            auto controller = std::make_unique<Switch2ProController>(std::make_unique<Switch2ProBluetoothDevice>(std::move(links)), config,
-                                                                     std::make_unique<syscon::logger::Logger>(), Switch2ProController::Transport::Bluetooth, models);
-            if (R_FAILED(controllers::Insert(std::move(controller), false)))
+            auto driver = std::make_unique<Switch2ProController>(std::make_unique<Switch2ProBluetoothDevice>(std::move(links)), config,
+                                                                 std::make_unique<syscon::logger::Logger>(), Switch2ProController::Transport::Bluetooth, models, controller.player);
+            u32 id;
+            if (R_FAILED(controllers::InsertNonUsb(std::move(driver), &id)))
             {
                 // One that dropped meanwhile does not condemn the other.
-                for (Pad &pad : g_pads)
+                for (Pad &pad : controller.pads)
                     pad.lost = !IsConnected(pad.connection);
-                if (std::ranges::none_of(g_pads, &Pad::lost))
-                    LoseAllPads();
+                if (!controller.HasLostPad())
+                    LosePads(controller);
                 return;
             }
+            controller.id = id;
 
             // The reports come last: from here on the handler's thread is the one reading the links.
-            for (Pad &pad : g_pads)
+            for (Pad &pad : controller.pads)
             {
                 if (pad.link->SubscribeReports())
                     pad.monitor = std::make_unique<PadMonitor>(pad.model, pad.address, pad.connection, *pad.link);
@@ -542,12 +653,13 @@ namespace syscon::bluetooth
         }
 
         // From here on this thread is the one reading the links.
-        void StopController()
+        void StopController(Controller &controller)
         {
-            for (Pad &pad : g_pads)
+            for (Pad &pad : controller.pads)
                 pad.monitor.reset();
-            if (!g_pads.empty())
-                controllers::RemoveNonUsb(Switch2ProController::VendorId, static_cast<u16>(g_pads[0].model));
+            if (controller.id)
+                controllers::RemoveNonUsb(*controller.id);
+            controller.id.reset();
         }
 
         void Disconnect(u32 connection)
@@ -556,24 +668,52 @@ namespace syscon::bluetooth
                 Check("disconnecting", btmBleDisconnect(connection));
         }
 
-        // The Joy-Con 2 that remains, if any, goes on alone.
+        // Two pairs that each lost a half can leave a (L) and a (R).
+        void MergeHalves()
+        {
+            const auto left = std::ranges::find_if(g_controllers, [](const Controller &controller) { return controller.IsHalf(Model::JoyConLeft); });
+            const auto right = std::ranges::find_if(g_controllers, [](const Controller &controller) { return controller.IsHalf(Model::JoyConRight); });
+            if (left == g_controllers.end() || right == g_controllers.end())
+                return;
+
+            StopController(*left);
+            StopController(*right);
+            left->pads.push_back(std::move(right->pads.front()));
+            g_controllers.erase(right);
+        }
+
+        // The Joy-Con 2 that remains of a pair goes on alone.
         void RemoveLostPads()
         {
-            while (std::ranges::any_of(g_pads, &Pad::lost))
+            while (std::ranges::any_of(g_controllers, &Controller::HasLostPad))
             {
-                StopController();
-                if (std::ranges::all_of(g_pads, &Pad::lost))
-                    CloseDataPath();
-
-                for (const Pad &pad : g_pads)
+                std::vector<u32> lost;
+                for (Controller &controller : g_controllers)
                 {
-                    if (pad.lost)
-                        Disconnect(pad.connection);
-                }
-                std::erase_if(g_pads, [](const Pad &pad) { return pad.lost; });
+                    if (!controller.HasLostPad())
+                        continue;
 
-                if (!g_pads.empty())
-                    StartController();
+                    StopController(controller);
+                    for (const Pad &pad : controller.pads)
+                    {
+                        if (pad.lost)
+                            lost.push_back(pad.connection);
+                    }
+                    std::erase_if(controller.pads, [](const Pad &pad) { return pad.lost; });
+                }
+                std::erase_if(g_controllers, [](const Controller &controller) { return controller.pads.empty(); });
+
+                if (g_controllers.empty())
+                    CloseDataPath();
+                std::ranges::for_each(lost, &Disconnect);
+                ExtendSearch();
+
+                MergeHalves();
+                for (Controller &controller : g_controllers)
+                {
+                    if (!controller.id)
+                        StartController(controller);
+                }
             }
         }
 
@@ -592,9 +732,34 @@ namespace syscon::bluetooth
                 return;
             }
 
-            StopController();
-            g_pads.insert(model == Model::JoyConLeft ? g_pads.begin() : g_pads.end(), Pad{.model = model, .address = address, .connection = connection, .service = service});
-            StartController();
+            Controller *controller = FindOtherHalf(model);
+            if (controller != nullptr)
+                StopController(*controller);
+            else
+                controller = &g_controllers.emplace_back(Controller{.player = FindFreePlayer()});
+
+            std::vector<Pad> &pads = controller->pads;
+            pads.insert(model == Model::JoyConLeft ? pads.begin() : pads.end(), Pad{.model = model, .address = address, .connection = connection, .service = service});
+            StartController(*controller);
+            ExtendSearch();
+        }
+
+        // Nintendo documents no limit for its own controllers beside these pads: the log is there to show it.
+        void LogControllerCount()
+        {
+            static s32 logged_others = 0;
+            static size_t logged_pads = 0;
+
+            BtmConnectedDeviceV13 devices[10];
+            s32 others = 0;
+            if (!Check("listing the other controllers", btmGetDeviceCondition(BtmProfile_Hid, devices, std::size(devices), &others)))
+                return;
+
+            const size_t pads = CountPads();
+            if (others != logged_others || pads != logged_pads)
+                syscon::logger::LogInfo("Bluetooth: %d Switch 2 pads and %d other controllers connected", static_cast<int>(pads), static_cast<int>(others));
+            logged_others = others;
+            logged_pads = pads;
         }
 
         bool ScanAndAddPad()
@@ -612,12 +777,40 @@ namespace syscon::bluetooth
             return false;
         }
 
+        void EventsThreadFunc(void *arg)
+        {
+            (void)arg;
+            while (g_dispatching)
+                g_ble_events.Dispatch(EventsTimeoutNs);
+        }
+
+        bool StartEventsThread()
+        {
+            if (!Check("creating the events thread", threadCreate(&g_events_thread, &EventsThreadFunc, nullptr, g_events_thread_stack, sizeof(g_events_thread_stack), EventsThreadPriority, -2)))
+                return false;
+
+            g_dispatching = true;
+            if (Check("starting the events thread", threadStart(&g_events_thread)))
+                return true;
+            threadClose(&g_events_thread);
+            return false;
+        }
+
+        void StopEventsThread()
+        {
+            g_dispatching = false;
+            threadWaitForExit(&g_events_thread);
+            threadClose(&g_events_thread);
+        }
+
         void ThreadFunc(void *arg)
         {
             (void)arg;
 
             if (!OpenServices())
                 return;
+            if (!StartEventsThread())
+                return CloseServices();
 
             syscon::logger::LogInfo("Bluetooth: ready, hold SYNC on a Switch 2 Pro Controller or a Joy-Con 2 to connect it");
 
@@ -629,13 +822,19 @@ namespace syscon::bluetooth
                 RemoveLostPads();
 
                 if (!awake)
+                {
                     svcSleepThread(PollIntervalMs * 1000000);
-                else if (!ScanAndAddPad())
+                    continue;
+                }
+
+                LogControllerCount();
+                if (!ScanAndAddPad())
                     Pause(ScanPauseMs);
             }
 
             LoseAllPads();
             RemoveLostPads();
+            StopEventsThread();
             CloseServices();
         }
     } // namespace

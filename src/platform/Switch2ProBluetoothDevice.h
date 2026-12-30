@@ -19,25 +19,38 @@ namespace syscon
 {
     class Switch2ProBluetoothLink;
 
-    // The console has one queue of events for every connection: this hands each event to its link.
+    /*
+        The console has one queue of events for every connection: this hands each event to its link.
+
+        A thread of its own runs Dispatch() and does nothing else. The threads that play the pads
+        wait for hid, and hid can wait for the Bluetooth driver: the queue must not wait for them.
+    */
     class Switch2ProBluetoothEvents
     {
     public:
         // bleEvent is the one from btRegisterBleEvent.
         explicit Switch2ProBluetoothEvents(Event *bleEvent);
 
-        // Only one thread at a time may call these.
-        void Wait(u64 timeout_us);
-        bool HasReport();
+        void Dispatch(u64 timeout_ns);
 
     private:
         friend class Switch2ProBluetoothLink;
 
         Event *const m_bleEvent;
-        // On the way to sleep, a link may be destroyed by the thread that releases the controllers.
-        std::mutex m_linksMutex;
+        // Guards the links, their messages and their groups.
+        std::mutex m_mutex;
         std::vector<Switch2ProBluetoothLink *> m_links;
         BtdrvLeEventInfo m_event{};
+        Result m_lastResult = 0;
+    };
+
+    // The links one thread reads: a pad, or both halves of a pair.
+    struct Switch2ProBluetoothGroup
+    {
+        Switch2ProBluetoothGroup() { ueventCreate(&arrival, true); }
+
+        UEvent arrival;
+        std::vector<Switch2ProBluetoothLink *> links;
     };
 
     class Switch2ProBluetoothLink
@@ -57,25 +70,32 @@ namespace syscon
         Switch2ProBluetoothLink(const Switch2ProBluetoothLink &) = delete;
         Switch2ProBluetoothLink &operator=(const Switch2ProBluetoothLink &) = delete;
 
+        // From here on these links are read together.
+        static void Group(const std::vector<std::shared_ptr<Switch2ProBluetoothLink>> &links);
+
         // Once for each connection, and Close() does not undo it: a pad keeps its link when its controller is replaced.
         bool SubscribeReplies();
         bool SubscribeReports();
 
         void Open();
-        void Close() { m_open = false; }
+        void Close();
 
         controllerlib::Status WriteCommand(const u8 *data, size_t size);
         controllerlib::Status WriteRumble(const u8 *data, size_t size);
 
-        // See Switch2ProBluetoothEvents::Wait about threads.
+        // Only one thread at a time may read the links of a group.
         controllerlib::Status ReadReply(u8 *buffer, size_t *size, u64 timeout_us);
-        // A report on another link ends the wait too, so that neither half of a pair waits for the other.
+        // A report on another link of the group ends the wait too, so that neither half of a pair waits for the other.
         controllerlib::Status ReadReport(u8 *buffer, size_t *size, u64 timeout_us);
 
         Model GetModel() const { return m_model; }
         u32 GetReportCount() const { return m_reportCount; }
         // How much later than the quickest one the last report arrived, by the pad's own clock.
         s32 GetReportDelayMs() const { return m_reportDelayMs; }
+        // For how long a report has been waiting to be read.
+        u64 GetUnreadMs() const;
+        // Whether the C button was held since the last call.
+        bool TakeCPressed() { return m_cPressed.exchange(false); }
 
     private:
         friend class Switch2ProBluetoothEvents;
@@ -89,6 +109,7 @@ namespace syscon
         bool Subscribe(const char *name, const BtdrvGattId &characteristic);
         controllerlib::Status Write(const BtdrvGattId &characteristic, const u8 *data, size_t size);
         controllerlib::Status Read(Message &message, u8 *buffer, size_t *size, u64 timeout_us);
+        bool WaitForArrival(u64 deadline_tick) const;
         void OnEvent(const BtdrvLeEventInfo &event);
         void OnReport(const u8 *data, size_t size);
 
@@ -98,13 +119,17 @@ namespace syscon
         const BtdrvGattId m_service;
         const bool m_isPrimary;
 
+        std::shared_ptr<Switch2ProBluetoothGroup> m_group = std::make_shared<Switch2ProBluetoothGroup>();
         std::atomic<bool> m_open{false};
-        bool m_subscribedToReplies = false;
+        std::atomic<bool> m_subscribedToReplies{false};
         bool m_subscribedToReports = false;
         std::atomic<u32> m_reportCount{0};
         std::atomic<s32> m_reportDelayMs{0};
         s64 m_smallestClockOffsetMs = 0;
+        u64 m_unreadSince = 0;
+        std::atomic<bool> m_cPressed{false};
         Result m_lastWriteResult = 0;
+        u32 m_lastEventStatus = 0;
 
         Message m_reply;
         Message m_report;

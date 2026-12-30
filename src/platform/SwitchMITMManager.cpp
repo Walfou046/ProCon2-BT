@@ -354,6 +354,12 @@ void HidSharedMemoryManager::ClearVibration(uint8_t player_idx)
         SetVibration(player_idx, device_idx, HidVibrationValue{.amp_low = 0.0f, .freq_low = idle.freq_low, .amp_high = 0.0f, .freq_high = idle.freq_high});
 }
 
+void HidSharedMemoryManager::ClearAllVibrations()
+{
+    for (uint8_t player_idx = 0; player_idx < m_controller_list.size(); player_idx++)
+        ClearVibration(player_idx);
+}
+
 std::shared_ptr<HidSharedMemoryController> HidSharedMemoryManager::AttachControllerAt(uint8_t player_idx, bool has_motion)
 {
     std::lock_guard<std::recursive_mutex> lock(m_mutex_controller);

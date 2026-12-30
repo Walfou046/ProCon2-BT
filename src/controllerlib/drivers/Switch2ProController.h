@@ -54,11 +54,14 @@ namespace controllerlib
         static constexpr size_t MaxReplySize = 0x50;
 
         // The device has one HID and one command interface for each model, in the same order.
-        Switch2ProController(std::unique_ptr<IUSBDevice> &&device, const ControllerConfig &config, std::unique_ptr<ILogger> &&logger, Transport transport = Transport::Usb, const std::vector<Model> &models = {Model::Pro});
+        Switch2ProController(std::unique_ptr<IUSBDevice> &&device, const ControllerConfig &config, std::unique_ptr<ILogger> &&logger, Transport transport = Transport::Usb, const std::vector<Model> &models = {Model::Pro}, int player = 1);
         virtual ~Switch2ProController() override;
 
         // SYNC held: the pad accepts any host. Otherwise it advertises for the console it is paired with.
         static bool IsPairingAdvertisement(std::span<const uint8_t> advertisement, Model model);
+
+        // For a common report, whatever the model.
+        static bool IsCPressed(std::span<const uint8_t> report);
 
         virtual Status Initialize() override;
         virtual Status OpenInterfaces() override;
@@ -123,6 +126,7 @@ namespace controllerlib
         static void ParseStick(const uint8_t *data, const StickCalibration &stick, float *x, float *y);
 
         const Transport m_transport;
+        const int m_player;
 
         // m_inPipe and m_outPipe hold the report endpoints in the same order, so an endpoint index is a pad index.
         std::vector<Pad> m_pads;
